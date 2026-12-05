@@ -10,6 +10,29 @@
  Version 0.44
 **************
 
+Version 0.44.1
+==============
+
+**Release Date:** December 6, 2026
+
+**New Features**
+
+-  API: ``GET /api/v1/agents`` with ``includeGpuMemory=true`` or ``includeGpuPower=true`` returns
+   each GPU's latest memory, or its power draw and power limits, read from the cluster's
+   DCGM-Exporter.
+
+**Improvements**
+
+-  WebUI: Pointing at a day of the **Active days** calendar on Home shows its hours next to its
+   date.
+
+**Bug Fixes**
+
+-  WebUI: The **Resources** tab of a task's page scrolls, like the task's own resources page.
+
+See :ref:`GPU memory and power <agent-gpu-memory>` for the readings and the DCGM-Exporter gauges
+they need.
+
 Version 0.44.0
 ==============
 
