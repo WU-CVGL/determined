@@ -4,6 +4,7 @@ import {
   TableCurrentDataSource,
   TablePaginationConfig,
 } from 'antd/es/table/interface';
+import Button from 'hew/Button';
 import Icon from 'hew/Icon';
 import { useModal } from 'hew/Modal';
 import { DetError } from 'hew/utils/error';
@@ -19,7 +20,7 @@ import React, {
   useState,
 } from 'react';
 
-import ActionDropdown, { Triggers } from 'components/ActionDropdown';
+import actionDropdownCss from 'components/ActionDropdown/ActionDropdown.module.scss';
 import ExperimentActionDropdown from 'components/ExperimentActionDropdown';
 import GenericTaskActionDropdown from 'components/GenericTaskActionDropdown';
 import Section from 'components/Section';
@@ -44,7 +45,6 @@ import { useLaunchAgain } from 'hooks/useLaunchAgain';
 import usePermissions from 'hooks/usePermissions';
 import usePolling from 'hooks/usePolling';
 import { useSettings } from 'hooks/useSettings';
-import useTaskResourcesEnabled from 'hooks/useTaskResourcesEnabled';
 import {
   columns as columnsFunc,
   JobGpus,
@@ -52,17 +52,7 @@ import {
   withGpusColumn,
   withStartedColumn,
 } from 'pages/JobQueue/JobQueue.table';
-import { paths } from 'routes/utils';
-import {
-  cancelExperiment,
-  getExperiments,
-  getGenericTasks,
-  getJobQ,
-  getTask,
-  killExperiment,
-  killGenericTask,
-  killTask,
-} from 'services/api';
+import { getExperiments, getGenericTasks, getJobQ, getTask } from 'services/api';
 import * as Api from 'services/api-ts-sdk';
 import userStore from 'stores/users';
 import {
@@ -73,7 +63,6 @@ import {
   FullJob,
   GenericTask,
   Job,
-  JobAction,
   JobState,
   JobType,
   ProjectExperiment,
@@ -90,7 +79,6 @@ import {
 } from 'utils/job';
 import { titleHidden } from 'utils/jobPrivacy';
 import { useObservable } from 'utils/observable';
-import { routeToReactUrl } from 'utils/routes';
 import { numericSorter } from 'utils/sort';
 import { capitalize } from 'utils/string';
 import { getDisplayName } from 'utils/user';
@@ -180,8 +168,18 @@ const RowContextMenu: React.FC<ContextMenuProps<Job>> = ({ record, ...contextMen
   return <>{renderMenu ? renderMenu(record, contextMenu) : contextMenu.children}</>;
 };
 
+/** The button of a row's menu until the menu is loaded: disabled, in the menu button's place. */
+const LoadingActionMenu: React.FC = () => (
+  <div className={actionDropdownCss.base}>
+    <Button
+      disabled
+      icon={<Icon name="overflow-vertical" size="small" title="Action menu" />}
+      type="text"
+    />
+  </div>
+);
+
 const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight }) => {
-  const resourcesEnabled = useTaskResourcesEnabled();
   const { canModifyExperiment, canModifyWorkspaceNSC } = usePermissions();
   const loadableUsers = useObservable(useMemo(() => userStore.getUsers(), []));
   const users = useMemo(() => Loadable.getOrElse([], loadableUsers), [loadableUsers]);
@@ -449,79 +447,17 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
     [canModifyExperiment, canModifyWorkspaceNSC],
   );
 
-  // Whether to offer Manage Job, in the job menu and the task menu alike.
+  // Whether to offer Manage Job in the row's menu.
   const canManage = useCallback(
     (job: FullJob) => canControlJob(job) && canManageJob(job, selectedRp),
     [canControlJob, selectedRp],
   );
 
-  const dropDownOnTrigger = useCallback(
-    (job: Job) => {
-      if (!('entityId' in job) || !job.entityId) return {};
-      const triggers: Triggers<JobAction> = {};
-      const commandType = jobTypeToCommandType(job.type);
-      const canControl = canControlJob(job);
-
-      if (commandType) {
-        if (canControl) {
-          triggers[JobAction.Kill] = () => killTask({ id: job.entityId, type: commandType });
-        }
-        triggers[JobAction.ViewLog] = () => {
-          routeToReactUrl(paths.taskLogs({ id: job.entityId, type: commandType }));
-        };
-      }
-
-      if (job.type === JobType.GENERIC) {
-        if (canControl) {
-          triggers[JobAction.Kill] = () => killGenericTask({ taskId: job.entityId });
-        }
-        triggers[JobAction.ViewLog] = () => {
-          routeToReactUrl(paths.genericTaskDetails(job.entityId, 'logs'));
-        };
-      }
-
-      // if job is an experiment type add action to kill it
-      if (job.type === JobType.EXPERIMENT && canControl) {
-        triggers[JobAction.Cancel] = async () => {
-          await cancelExperiment({ experimentId: parseInt(job.entityId, 10) });
-        };
-        triggers[JobAction.Kill] = async () => {
-          await killExperiment({ experimentId: parseInt(job.entityId, 10) });
-        };
-      }
-
-      if (resourcesEnabled) {
-        if (job.type === JobType.EXPERIMENT) {
-          triggers[JobAction.ViewResources] = () =>
-            routeToReactUrl(paths.experimentResources(job.entityId));
-        } else if (commandType || job.type === JobType.GENERIC) {
-          triggers[JobAction.ViewResources] = () =>
-            routeToReactUrl(paths.taskResources(job.entityId));
-        }
-      }
-
-      if (canManage(job)) {
-        triggers[JobAction.ManageJob] = () => setManagingJob(job);
-      }
-
-      Object.keys(triggers).forEach((key) => {
-        const action = key as JobAction;
-        const fn = triggers[action];
-        if (!fn) return;
-        triggers[action] = async () => {
-          await fn();
-          await fetchJobsTable();
-        };
-      });
-      return triggers;
-    },
-    [fetchJobsTable, resourcesEnabled, canControlJob, canManage],
-  );
-
   /**
    * The menu of a row, as its row on the Jobs page has it, with Manage Job where the user may
-   * manage the job. Until the job is looked up, or if its lookup failed, the job menu, in the same
-   * order. With `contextMenu`, the menu of a right click on the row.
+   * manage the job. With `contextMenu`, the menu of a right click on the row. Until the job is
+   * looked up, or if its lookup failed, the menu's button is disabled and a right click opens
+   * nothing.
    */
   const renderMenu: RenderMenu = useCallback(
     (job, contextMenu) => {
@@ -565,41 +501,9 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
           </GenericTaskActionDropdown>
         );
       }
-      const triggers = dropDownOnTrigger(job);
-      // Without actions, the job menu is a disabled button, which a right click does not open.
-      if (contextMenu && _.isEmpty(triggers)) return children;
-      return (
-        <ActionDropdown<JobAction>
-          actionOrder={[
-            JobAction.ViewLog,
-            JobAction.ViewResources,
-            JobAction.ManageJob,
-            JobAction.Cancel,
-            JobAction.Kill,
-          ]}
-          confirmations={{
-            [JobAction.Cancel]: { cancelText: 'Abort', onError: handleError },
-            [JobAction.Kill]: { danger: true, onError: handleError },
-          }}
-          danger={{ [JobAction.Kill]: true }}
-          id={job.name}
-          isContextMenu={!!contextMenu}
-          kind="job"
-          onError={handleError}
-          onTrigger={triggers}>
-          {children}
-        </ActionDropdown>
-      );
+      return contextMenu ? children : <LoadingActionMenu />;
     },
-    [
-      canManage,
-      commandTasks,
-      dropDownOnTrigger,
-      experiments,
-      fetchJobsTable,
-      genericTasks,
-      launchAgain,
-    ],
+    [canManage, commandTasks, experiments, fetchJobsTable, genericTasks, launchAgain],
   );
 
   const onModalClose = useCallback(() => {

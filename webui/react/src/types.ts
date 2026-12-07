@@ -1257,17 +1257,6 @@ export type JobType = Api.Jobv1Type;
 export const JobState = Api.Jobv1State;
 export type JobState = Api.Jobv1State;
 
-export const JobAction = {
-  Cancel: 'Cancel',
-  Kill: 'Kill',
-  ManageJob: 'Manage Job',
-  MoveToTop: 'Move To Top',
-  ViewLog: 'View Logs',
-  ViewResources: 'View Resources',
-} as const;
-
-export type JobAction = ValueOf<typeof JobAction>;
-
 /* End of Jobs */
 
 export interface Workspace {

@@ -45,7 +45,6 @@ import {
   RunState,
   TaskItem,
 } from 'types';
-import { routeToReactUrl } from 'utils/routes';
 import { isDangerMenuItem, menuLabels } from 'utils/tests/menu';
 
 import JobQueue from './JobQueue';
@@ -198,7 +197,6 @@ const launched = vi.hoisted(() => ({ response: undefined as CommandResponse | un
 const features = vi.hoisted(() => ({ flatRuns: true }));
 
 vi.mock('services/api', () => ({
-  cancelExperiment: vi.fn(),
   getCommands: vi.fn(() => Promise.resolve([])),
   getExperiments: vi.fn(),
   getGenericTasks: vi.fn(),
@@ -224,9 +222,6 @@ vi.mock('services/api', () => ({
   getUsers: vi.fn(() => Promise.resolve({ pagination: {}, users: [] })),
   // The workspaces the experiment menu's Move offers.
   getWorkspaces: vi.fn(() => Promise.resolve({ pagination: {}, workspaces: [] })),
-  killExperiment: vi.fn(),
-  killGenericTask: vi.fn(),
-  killTask: vi.fn(),
   updateUserSetting: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('hooks/usePermissions', () => {
@@ -245,10 +240,6 @@ vi.mock('hooks/usePermissions', () => {
   return { default: () => set };
 });
 vi.mock('hooks/useTaskResourcesEnabled', () => ({ default: () => true }));
-vi.mock('utils/routes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('utils/routes')>()),
-  routeToReactUrl: vi.fn(),
-}));
 // Every feature switch is on, but flat_runs as the test sets it.
 vi.mock('hooks/useFeature', () => ({
   default: () => ({ isOn: (feature: string) => feature !== 'flat_runs' || features.flatRuns }),
@@ -315,6 +306,13 @@ const openRowMenu = async (rowText: string | RegExp) => {
   const row = (await screen.findByText(rowText)).closest('tr');
   if (!row) throw new Error('no row');
   await userEvent.click(within(row).getByRole('button'));
+};
+
+/** The button of the row's menu. */
+const rowMenuButton = async (rowText: string | RegExp) => {
+  const row = (await screen.findByText(rowText)).closest('tr');
+  if (!row) throw new Error('no row');
+  return within(row).getByRole('button');
 };
 
 /** The menu of the row, opened by a right click. */
@@ -618,16 +616,6 @@ describe('JobQueue', () => {
     expect(menuLabels()).toEqual(['View Logs', 'View Resources', 'Copy Task ID']);
   });
 
-  it('leaves out Manage Job and Kill in the job menu where the user cannot control the job', async () => {
-    permissions.canModify = false;
-    mocks.jobs = [experimentJob];
-    vi.mocked(getExperiments).mockReturnValue(deferred<ExperimentPagination>().promise);
-    setup();
-    await openRowMenu('mnist');
-    await screen.findByText('View Resources');
-    expect(menuLabels()).toEqual(['View Resources']);
-  });
-
   it('opens the launch form from Launch Again and shows the launch result', async () => {
     setup();
     await waitForShells();
@@ -643,21 +631,10 @@ describe('JobQueue', () => {
     await waitFor(() => expect(vi.mocked(getJobQ).mock.calls.length).toBeGreaterThan(fetches));
   });
 
-  it('gives an experiment the job menu, in the same order, until it is looked up', async () => {
-    mocks.jobs = [experimentJob];
-    vi.mocked(getExperiments).mockReturnValue(deferred<ExperimentPagination>().promise);
-    setup();
-    await openRowMenu('mnist');
-    await screen.findByText('Manage Job');
-    // Experiments have no View Logs in the job menu.
-    expect(menuLabels()).toEqual(['View Resources', 'Manage Job', 'Cancel', 'Kill']);
-    expect(getTask).not.toHaveBeenCalled();
-  });
-
   it('calls an experiment’s ID a search ID with flat runs on, also once the switch changes', async () => {
     mocks.jobs = [experimentJob];
     const { rerenderPage } = setup();
-    // Once the row has its menu: a right-click menu of another kind mounts the row again.
+    // Once the row has its menu: its right-click menu mounts the row again.
     await waitForRuns();
     await userEvent.hover(await screen.findByText('(12)'));
     expect(await screen.findByText('Search ID')).toBeInTheDocument();
@@ -668,15 +645,6 @@ describe('JobQueue', () => {
     expect(screen.queryByText('Search ID')).not.toBeInTheDocument();
   });
 
-  it('shows Kill in red in an experiment’s job menu, and Cancel not', async () => {
-    mocks.jobs = [experimentJob];
-    vi.mocked(getExperiments).mockReturnValue(deferred<ExperimentPagination>().promise);
-    setup();
-    await openRowMenu('mnist');
-    await screen.findByText('Manage Job');
-    expect(isDangerMenuItem('Kill')).toBe(true);
-    expect(isDangerMenuItem('Cancel')).toBe(false);
-  });
   describe('the task menu of a task job', () => {
     it('looks the task up by its ID, also when the list API does not return it', async () => {
       setup();
@@ -744,27 +712,17 @@ describe('JobQueue', () => {
       await waitFor(() => expect(menuLabels()).toContain('Connect via CLI'));
     });
 
-    it('shows the jobs while the lookup runs, with the job menu until it is done', async () => {
+    it('shows the jobs while the lookup runs, with a disabled menu button until it is done', async () => {
       const lookup = deferred<TaskItem>();
       vi.mocked(getTask).mockReturnValue(lookup.promise);
       setup();
-      await openRowMenu('Shell (lively-calm-fox) (shell)');
-      await screen.findByText('Manage Job');
-      expect(menuLabels()).toEqual(['View Logs', 'View Resources', 'Manage Job', 'Kill']);
+      expect(await rowMenuButton('Shell (lively-calm-fox) (shell)')).toBeDisabled();
       await act(async () => {
         lookup.resolve(taskRecord('shell-1'));
         await lookup.promise;
       });
       await openRowMenu('Shell (lively-calm-fox) (shell)');
       expect(await screen.findByText('Copy Task ID')).toBeInTheDocument();
-    });
-
-    it('opens the logs from the job menu by the task ID, without the task name', async () => {
-      vi.mocked(getTask).mockReturnValue(deferred<TaskItem>().promise);
-      setup();
-      await openRowMenu('Shell (lively-calm-fox) (shell)');
-      await userEvent.click(await screen.findByText('View Logs'));
-      expect(routeToReactUrl).toHaveBeenCalledWith('/shell/shell-1/logs');
     });
 
     it('keeps the task menu of a row when the lookup of another row fails', async () => {
@@ -787,15 +745,8 @@ describe('JobQueue', () => {
       await openRowMenu('Shell (lively-calm-fox) (shell)');
       await waitFor(() => expect(menuLabels()).toContain('Connect via CLI'));
 
-      // The failed row keeps the job menu, which opens as a second menu.
-      await openRowMenu('Shell (quiet-brave-owl) (shell)');
-      await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
-      const jobMenu = screen.getAllByRole('menu')[1];
-      expect(
-        within(jobMenu)
-          .getAllByRole('menuitem')
-          .map((item) => item.textContent),
-      ).toEqual(['View Logs', 'View Resources', 'Manage Job', 'Kill']);
+      // The failed row's menu button stays disabled.
+      expect(await rowMenuButton('Shell (quiet-brave-owl) (shell)')).toBeDisabled();
     });
   });
 
@@ -880,23 +831,16 @@ describe('JobQueue', () => {
       expect(getGenericTasks).not.toHaveBeenCalled();
     });
 
-    it('show the job menu, in the same order, until the lookup is done', async () => {
+    it('show a disabled menu button, and no right-click menu, until the lookup is done', async () => {
       const experimentLookup = deferred<ExperimentPagination>();
       const genericLookup = deferred<GenericTaskPagination>();
       vi.mocked(getExperiments).mockReturnValue(experimentLookup.promise);
       vi.mocked(getGenericTasks).mockReturnValue(genericLookup.promise);
       setup();
-      await openRowMenu('mnist');
-      await screen.findByText('Manage Job');
-      expect(menuLabels()).toEqual(['View Resources', 'Manage Job', 'Cancel', 'Kill']);
-      await userEvent.keyboard('{Escape}');
-      await openRowMenu(/^eval-sweep/);
-      await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
-      expect(
-        within(screen.getAllByRole('menu')[1])
-          .getAllByRole('menuitem')
-          .map((item) => item.textContent),
-      ).toEqual(['View Logs', 'View Resources', 'Manage Job', 'Kill']);
+      expect(await rowMenuButton('mnist')).toBeDisabled();
+      expect(await rowMenuButton(/^eval-sweep/)).toBeDisabled();
+      await openRowContextMenu('mnist');
+      expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
 
       await act(async () => {
         experimentLookup.resolve(experimentsReply([12]));
@@ -936,16 +880,32 @@ describe('JobQueue', () => {
 
       await openRowMenu(/^eval-sweep/);
       await waitFor(() => expect(menuLabels()).toEqual(withManageJob(GENERIC_TASK_MENU)));
-      await userEvent.keyboard('{Escape}');
+      // The experiment's menu button stays disabled.
+      expect(await rowMenuButton('mnist')).toBeDisabled();
+    });
 
-      // The experiment keeps the job menu, which opens as a second menu.
-      await openRowMenu('mnist');
-      await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
-      expect(
-        within(screen.getAllByRole('menu')[1])
-          .getAllByRole('menuitem')
-          .map((item) => item.textContent),
-      ).toEqual(['View Resources', 'Manage Job', 'Cancel', 'Kill']);
+    it('look a row up again on the next poll after its lookup failed', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.jobs = [experimentJob];
+        vi.mocked(getExperiments).mockRejectedValueOnce(new Error('experiment lookup failed'));
+        setup();
+        await waitFor(() => expect(getExperiments).toHaveBeenCalledTimes(1));
+        await act(async () => {
+          await Promise.allSettled(
+            vi.mocked(getExperiments).mock.results.map((result) => result.value),
+          );
+        });
+        expect(await rowMenuButton('mnist')).toBeDisabled();
+
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+        await waitFor(() => expect(getExperiments).toHaveBeenCalledTimes(2));
+        await waitFor(async () => expect(await rowMenuButton('mnist')).toBeEnabled());
+        await openRowMenu('mnist');
+        await waitFor(() => expect(menuLabels()).toEqual(withManageJob(EXPERIMENT_MENU)));
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('leave out Manage Job and the changes of the run where the user cannot control it', async () => {
