@@ -62,9 +62,13 @@ const TASK = {
 
 const FULL_MENU = ['View Logs', 'View Resources', 'Copy Task ID', 'Pause', 'Kill'];
 
-const renderMenu = (task: Partial<GenericTask> = {}, contextMenu = false) => {
+const renderMenu = (
+  task: Partial<GenericTask> = {},
+  contextMenu = false,
+  onManageJob?: () => void,
+) => {
   const onComplete = vi.fn();
-  const props = { onComplete, task: { ...TASK, ...task } };
+  const props = { onComplete, onManageJob, task: { ...TASK, ...task } };
   render(
     <MemoryRouter>
       <UIProvider theme={DefaultTheme.Light}>
@@ -83,8 +87,12 @@ const renderMenu = (task: Partial<GenericTask> = {}, contextMenu = false) => {
   return { onComplete };
 };
 
-const openMenu = async (task: Partial<GenericTask> = {}, contextMenu = false) => {
-  const rendered = renderMenu(task, contextMenu);
+const openMenu = async (
+  task: Partial<GenericTask> = {},
+  contextMenu = false,
+  onManageJob?: () => void,
+) => {
+  const rendered = renderMenu(task, contextMenu, onManageJob);
   if (contextMenu) fireEvent.contextMenu(screen.getByText('task row'));
   else await userEvent.click(screen.getByRole('button'));
   await screen.findByText('View Logs');
@@ -179,6 +187,38 @@ describe('GenericTaskActionDropdown', () => {
         expect(menuLabels()).toEqual(FULL_MENU.filter((label) => label !== 'View Resources'));
       },
     );
+  });
+
+  describe('Manage Job', () => {
+    it.each([
+      ['action menu', false],
+      ['right-click menu', true],
+    ])('is offered before Kill when given, in the %s', async (_, contextMenu) => {
+      const onManageJob = vi.fn();
+      await openMenu({}, contextMenu, onManageJob);
+      expect(menuLabels()).toEqual([
+        'View Logs',
+        'View Resources',
+        'Copy Task ID',
+        'Pause',
+        'Manage Job',
+        'Kill',
+      ]);
+      expect(isDangerMenuItem('Manage Job')).toBe(false);
+      await userEvent.click(screen.getByText('Manage Job'));
+      expect(onManageJob).toHaveBeenCalledTimes(1);
+    });
+
+    it('is offered without the controls of the task when given', async () => {
+      mocks.canModify = false;
+      await openMenu({}, false, vi.fn());
+      expect(menuLabels()).toEqual(['View Logs', 'View Resources', 'Copy Task ID', 'Manage Job']);
+    });
+
+    it('is left out otherwise', async () => {
+      await openMenu();
+      expect(menuLabels()).not.toContain('Manage Job');
+    });
   });
 
   describe('Sharing', () => {
