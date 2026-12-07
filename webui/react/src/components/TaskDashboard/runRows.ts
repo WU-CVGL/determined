@@ -361,15 +361,17 @@ export const genericTaskRow = (task: GenericTask): GenericTaskRunRow => ({
 });
 
 /** The list API returns each experiment's project and workspace, which its menu needs. */
+export const menuExperiment = (item: BulkExperimentItem): ProjectExperiment => ({
+  ...item,
+  parentArchived: !!item.parentArchived,
+  projectName: item.projectName ?? '',
+  projectOwnerId: item.projectOwnerId ?? 0,
+  workspaceId: item.workspaceId ?? 0,
+  workspaceName: item.workspaceName ?? '',
+});
+
 export const experimentRow = (item: BulkExperimentItem): ExperimentRunRow => {
-  const experiment: ProjectExperiment = {
-    ...item,
-    parentArchived: !!item.parentArchived,
-    projectName: item.projectName ?? '',
-    projectOwnerId: item.projectOwnerId ?? 0,
-    workspaceId: item.workspaceId ?? 0,
-    workspaceName: item.workspaceName ?? '',
-  };
+  const experiment = menuExperiment(item);
   return {
     allocationStartTime: item.allocationStartTime,
     endTime: item.endTime,

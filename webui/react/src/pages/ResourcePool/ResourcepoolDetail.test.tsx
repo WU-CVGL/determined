@@ -52,6 +52,9 @@ const JOB = {
 
 vi.mock('services/api', () => ({
   getAgents: vi.fn(() => Promise.resolve(mocks.agents)),
+  // The job menus' lookups of the runs, which these tests leave running.
+  getExperiments: vi.fn(() => new Promise(() => undefined)),
+  getGenericTasks: vi.fn(() => new Promise(() => undefined)),
   getJobQ: vi.fn(() => Promise.resolve({ jobs: [JOB], pagination: { total: 1 } })),
   getJobQStats: vi.fn(() =>
     Promise.resolve({

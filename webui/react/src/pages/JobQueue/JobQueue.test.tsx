@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DefaultTheme, UIProvider } from 'hew/Theme';
 import { ConfirmationProvider } from 'hew/useConfirm';
@@ -12,6 +12,8 @@ import { ThemeProvider } from 'components/ThemeProvider';
 import { SettingsProvider } from 'hooks/useSettingsProvider';
 import { DateString } from 'ioTypes';
 import {
+  getExperiments,
+  getGenericTasks,
   getJobQ,
   getShell,
   getShells,
@@ -24,20 +26,25 @@ import * as Api from 'services/api-ts-sdk';
 import userStore from 'stores/users';
 import userSettings from 'stores/userSettings';
 import {
+  BulkExperimentItem,
   CommandResponse,
   CommandState,
   CommandTask,
   CommandType,
+  ExperimentPagination,
   FullJob,
+  GenericTask,
+  GenericTaskPagination,
+  GenericTaskState,
   Job,
   JobState,
   JobType,
   JsonObject,
   LimitedJob,
   ResourcePool,
+  RunState,
   TaskItem,
 } from 'types';
-import { routeToReactUrl } from 'utils/routes';
 import { isDangerMenuItem, menuLabels } from 'utils/tests/menu';
 
 import JobQueue from './JobQueue';
@@ -67,6 +74,75 @@ const experimentJob: FullJob = {
   jobId: 'job-2',
   name: 'mnist',
   type: JobType.EXPERIMENT,
+};
+
+const genericJob: FullJob = {
+  ...shellJob,
+  entityId: 'generic-1',
+  jobId: 'job-4',
+  name: 'eval-sweep',
+  type: JobType.GENERIC,
+};
+
+/** The experiment of experimentJob, as the experiment list API returns it. */
+const listedExperiment: BulkExperimentItem = {
+  archived: false,
+  hyperparameters: {},
+  id: 12,
+  jobId: 'job-2',
+  labels: [],
+  name: 'mnist',
+  numTrials: 1,
+  parentArchived: false,
+  projectId: 1,
+  projectName: 'Uncategorized',
+  projectOwnerId: 1,
+  resourcePool: 'default',
+  searcherType: 'single',
+  startTime: '2026-01-01T00:00:00Z',
+  state: RunState.Running,
+  userId: OWNER_ID,
+  workspaceId: 1,
+  workspaceName: 'Uncategorized',
+};
+
+/** The generic task of genericJob, as the generic task list API returns it. */
+const listedGenericTask: GenericTask = {
+  description: '',
+  jobId: 'job-4',
+  name: 'eval-sweep',
+  noPause: false,
+  projectId: 1,
+  resourcePool: 'default',
+  slots: 1,
+  startTime: '2026-01-01T00:00:00Z',
+  state: GenericTaskState.Active,
+  taskId: 'generic-1',
+  userId: OWNER_ID,
+  username: 'alice',
+  workspaceId: 1,
+};
+
+/** The menu of the experiment and of the generic task on the Jobs page, as the user who owns them. */
+const EXPERIMENT_MENU = [
+  'View Logs',
+  'View Resources',
+  'View in TensorBoard',
+  'Copy Experiment ID',
+  'Pause',
+  'Edit',
+  'Move',
+  'Hyperparameter Search',
+  'Retain Logs',
+  'Stop',
+  'Kill',
+];
+const GENERIC_TASK_MENU = ['View Logs', 'View Resources', 'Copy Task ID', 'Pause', 'Kill'];
+
+/** The menu with Manage Job before the actions that end the run. */
+const withManageJob = (menu: string[]) => {
+  const end = menu.findIndex((label) => ['Stop', 'Kill'].includes(label));
+  return [...menu.slice(0, end), 'Manage Job', ...menu.slice(end)];
 };
 
 const runningShell: CommandTask = {
@@ -109,6 +185,11 @@ const mocks = vi.hoisted(() => ({
   hold: undefined as ((params: { offset?: number; resourcePool?: string }) => unknown) | undefined,
   jobs: [] as unknown[],
 }));
+/** The runs the list APIs know of: the menus' lookups find them by their IDs. */
+const listed = vi.hoisted(() => ({
+  experiments: [] as BulkExperimentItem[],
+  genericTasks: [] as GenericTask[],
+}));
 const permissions = vi.hoisted(() => ({ canModify: true }));
 /** Whether the master lets the user connect to a task's SSH service, as the task menu reads it. */
 const services = vi.hoisted(() => ({ mayConnect: true }));
@@ -116,8 +197,9 @@ const launched = vi.hoisted(() => ({ response: undefined as CommandResponse | un
 const features = vi.hoisted(() => ({ flatRuns: true }));
 
 vi.mock('services/api', () => ({
-  cancelExperiment: vi.fn(),
   getCommands: vi.fn(() => Promise.resolve([])),
+  getExperiments: vi.fn(),
+  getGenericTasks: vi.fn(),
   // The jobs in queue order, or the reverse, paged as the master pages them.
   getJobQ: vi.fn(async ({ limit, offset, orderBy, resourcePool }) => {
     const jobs = orderBy === 'ORDER_BY_DESC' ? [...mocks.jobs].reverse() : mocks.jobs;
@@ -129,6 +211,8 @@ vi.mock('services/api', () => ({
     await mocks.hold?.({ offset, resourcePool });
     return reply;
   }),
+
+  getJobSharing: vi.fn(() => new Promise(() => undefined)),
   getShell: vi.fn(),
   getShells: vi.fn(() => Promise.resolve([])),
   getTask: vi.fn(),
@@ -136,25 +220,26 @@ vi.mock('services/api', () => ({
     Promise.resolve({ services: [{ mayConnect: services.mayConnect, name: 'ssh' }] }),
   ),
   getUsers: vi.fn(() => Promise.resolve({ pagination: {}, users: [] })),
-  killExperiment: vi.fn(),
-  killGenericTask: vi.fn(),
-  killTask: vi.fn(),
+  // The workspaces the experiment menu's Move offers.
+  getWorkspaces: vi.fn(() => Promise.resolve({ pagination: {}, workspaces: [] })),
   updateUserSetting: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('hooks/usePermissions', () => {
-  // The same functions on every render, as the hook memoizes them.
-  const checks = {
-    canCreateWorkspaceNSC: () => true,
-    canModifyExperiment: () => permissions.canModify,
-    canModifyWorkspaceNSC: () => permissions.canModify,
-  };
-  return { default: () => checks };
+  // The same functions on every render, as the hook memoizes them. Changing a run takes
+  // permissions.canModify; the other checks pass.
+  const checks: Record<string, () => boolean> = {};
+  const set = new Proxy(checks, {
+    get: (target, key) => {
+      if (typeof key !== 'string') return undefined;
+      target[key] ??= /^can(Modify|Move|Delete)/.test(key)
+        ? () => permissions.canModify
+        : () => true;
+      return target[key];
+    },
+  });
+  return { default: () => set };
 });
 vi.mock('hooks/useTaskResourcesEnabled', () => ({ default: () => true }));
-vi.mock('utils/routes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('utils/routes')>()),
-  routeToReactUrl: vi.fn(),
-}));
 // Every feature switch is on, but flat_runs as the test sets it.
 vi.mock('hooks/useFeature', () => ({
   default: () => ({ isOn: (feature: string) => feature !== 'flat_runs' || features.flatRuns }),
@@ -221,6 +306,48 @@ const openRowMenu = async (rowText: string | RegExp) => {
   const row = (await screen.findByText(rowText)).closest('tr');
   if (!row) throw new Error('no row');
   await userEvent.click(within(row).getByRole('button'));
+};
+
+/** The button of the row's menu. */
+const rowMenuButton = async (rowText: string | RegExp) => {
+  const row = (await screen.findByText(rowText)).closest('tr');
+  if (!row) throw new Error('no row');
+  return within(row).getByRole('button');
+};
+
+/** The menu of the row, opened by a right click. */
+const openRowContextMenu = async (rowText: string | RegExp) => {
+  const row = (await screen.findByText(rowText)).closest('tr');
+  if (!row) throw new Error('no row');
+  fireEvent.contextMenu(row);
+};
+
+/** The list API's reply with the listed experiments of these IDs. */
+const experimentsReply = (ids: number[] = []): ExperimentPagination => {
+  const experiments = listed.experiments.filter((item) => ids.includes(item.id));
+  return { experiments, pagination: { limit: 0, offset: 0, total: experiments.length } };
+};
+
+/** The list API's reply with the listed generic tasks of these IDs. */
+const genericTasksReply = (ids: string[] = []): GenericTaskPagination => {
+  const tasks = listed.genericTasks.filter((task) => ids.includes(task.taskId));
+  return { pagination: { limit: 0, offset: 0, total: tasks.length }, tasks };
+};
+
+/** Waits until the page has looked up the runs of its rows, so that they have their menus. */
+const waitForRuns = async () => {
+  await waitFor(() =>
+    expect(
+      vi.mocked(getExperiments).mock.calls.length + vi.mocked(getGenericTasks).mock.calls.length,
+    ).toBeGreaterThan(0),
+  );
+  await act(async () => {
+    await Promise.allSettled(
+      [...vi.mocked(getExperiments).mock.results, ...vi.mocked(getGenericTasks).mock.results].map(
+        (result) => result.value,
+      ),
+    );
+  });
 };
 
 /** Waits until the page has looked up the tasks of its rows, so that they have the task menu. */
@@ -372,6 +499,14 @@ describe('JobQueue', () => {
     };
     vi.mocked(getShells).mockResolvedValue(otherShells);
     vi.mocked(getTask).mockImplementation(({ taskId }) => Promise.resolve(taskRecord(taskId)));
+    listed.experiments = [listedExperiment];
+    listed.genericTasks = [listedGenericTask];
+    vi.mocked(getExperiments).mockImplementation(({ experimentIdFilter }) =>
+      Promise.resolve(experimentsReply(experimentIdFilter?.incl)),
+    );
+    vi.mocked(getGenericTasks).mockImplementation(({ taskIds }) =>
+      Promise.resolve(genericTasksReply(taskIds)),
+    );
   });
 
   afterEach(() => {
@@ -380,7 +515,7 @@ describe('JobQueue', () => {
     vi.clearAllMocks();
   });
 
-  it('sends one request a poll: the jobs of the tab', async () => {
+  it('sends a request a poll for the jobs of the tab, and one for the experiments among them', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       mocks.jobs = [experimentJob];
@@ -393,12 +528,17 @@ describe('JobQueue', () => {
         resourcePool: testPool,
         states: [JobState.SCHEDULED],
       };
+      const lookup = { experimentIdFilter: { incl: [12] }, limit: 1 };
       await waitFor(() => expect(listings()).toEqual([listing]));
+      await waitFor(() => expect(vi.mocked(getExperiments).mock.calls).toEqual([[lookup]]));
 
       await act(() => vi.advanceTimersByTimeAsync(5000));
       await waitFor(() => expect(listings()).toHaveLength(2));
       await act(() => vi.advanceTimersByTimeAsync(100));
       expect(listings()).toEqual([listing, listing]);
+      expect(vi.mocked(getExperiments).mock.calls).toEqual([[lookup], [lookup]]);
+      expect(getGenericTasks).not.toHaveBeenCalled();
+      expect(getTask).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -476,15 +616,6 @@ describe('JobQueue', () => {
     expect(menuLabels()).toEqual(['View Logs', 'View Resources', 'Copy Task ID']);
   });
 
-  it('leaves out Manage Job and Kill in the job menu where the user cannot control the job', async () => {
-    permissions.canModify = false;
-    mocks.jobs = [experimentJob];
-    setup();
-    await openRowMenu('mnist');
-    await screen.findByText('View Resources');
-    expect(menuLabels()).toEqual(['View Resources']);
-  });
-
   it('opens the launch form from Launch Again and shows the launch result', async () => {
     setup();
     await waitForShells();
@@ -500,19 +631,11 @@ describe('JobQueue', () => {
     await waitFor(() => expect(vi.mocked(getJobQ).mock.calls.length).toBeGreaterThan(fetches));
   });
 
-  it('keeps the job menu, in the same order, for an experiment', async () => {
-    mocks.jobs = [experimentJob];
-    setup();
-    await openRowMenu('mnist');
-    await screen.findByText('Manage Job');
-    // Experiments have no View Logs in the job menu.
-    expect(menuLabels()).toEqual(['View Resources', 'Manage Job', 'Cancel', 'Kill']);
-    expect(getTask).not.toHaveBeenCalled();
-  });
-
   it('calls an experiment’s ID a search ID with flat runs on, also once the switch changes', async () => {
     mocks.jobs = [experimentJob];
     const { rerenderPage } = setup();
+    // Once the row has its menu: its right-click menu mounts the row again.
+    await waitForRuns();
     await userEvent.hover(await screen.findByText('(12)'));
     expect(await screen.findByText('Search ID')).toBeInTheDocument();
 
@@ -522,14 +645,6 @@ describe('JobQueue', () => {
     expect(screen.queryByText('Search ID')).not.toBeInTheDocument();
   });
 
-  it('shows Kill in red in an experiment’s job menu, and Cancel not', async () => {
-    mocks.jobs = [experimentJob];
-    setup();
-    await openRowMenu('mnist');
-    await screen.findByText('Manage Job');
-    expect(isDangerMenuItem('Kill')).toBe(true);
-    expect(isDangerMenuItem('Cancel')).toBe(false);
-  });
   describe('the task menu of a task job', () => {
     it('looks the task up by its ID, also when the list API does not return it', async () => {
       setup();
@@ -554,6 +669,30 @@ describe('JobQueue', () => {
       expect(getShell).not.toHaveBeenCalled();
     });
 
+    it('offers Sharing where the master lets the user manage it, as the Jobs page does', async () => {
+      mocks.jobs = [
+        {
+          ...shellJob,
+          capabilities: {
+            manageSharing: true,
+            viewConfig: true,
+            viewLogs: true,
+            viewTitle: true,
+          },
+        },
+      ];
+      setup();
+      await waitForShells();
+      await openRowMenu('Shell (lively-calm-fox) (shell)');
+      await waitFor(() => expect(menuLabels()).toContain('Connect via CLI'));
+      expect(menuLabels().slice(0, 4)).toEqual([
+        'View Logs',
+        'View Resources',
+        'Copy Task ID',
+        'Sharing',
+      ]);
+    });
+
     it('takes the task state from its record: no Connect via CLI once the shell has ended', async () => {
       vi.mocked(getTask).mockResolvedValue(taskRecord('shell-1', CommandState.Terminated));
       setup();
@@ -573,27 +712,17 @@ describe('JobQueue', () => {
       await waitFor(() => expect(menuLabels()).toContain('Connect via CLI'));
     });
 
-    it('shows the jobs while the lookup runs, with the job menu until it is done', async () => {
+    it('shows the jobs while the lookup runs, with a disabled menu button until it is done', async () => {
       const lookup = deferred<TaskItem>();
       vi.mocked(getTask).mockReturnValue(lookup.promise);
       setup();
-      await openRowMenu('Shell (lively-calm-fox) (shell)');
-      await screen.findByText('Manage Job');
-      expect(menuLabels()).toEqual(['View Logs', 'View Resources', 'Manage Job', 'Kill']);
+      expect(await rowMenuButton('Shell (lively-calm-fox) (shell)')).toBeDisabled();
       await act(async () => {
         lookup.resolve(taskRecord('shell-1'));
         await lookup.promise;
       });
       await openRowMenu('Shell (lively-calm-fox) (shell)');
       expect(await screen.findByText('Copy Task ID')).toBeInTheDocument();
-    });
-
-    it('opens the logs from the job menu by the task ID, without the task name', async () => {
-      vi.mocked(getTask).mockReturnValue(deferred<TaskItem>().promise);
-      setup();
-      await openRowMenu('Shell (lively-calm-fox) (shell)');
-      await userEvent.click(await screen.findByText('View Logs'));
-      expect(routeToReactUrl).toHaveBeenCalledWith('/shell/shell-1/logs');
     });
 
     it('keeps the task menu of a row when the lookup of another row fails', async () => {
@@ -616,15 +745,191 @@ describe('JobQueue', () => {
       await openRowMenu('Shell (lively-calm-fox) (shell)');
       await waitFor(() => expect(menuLabels()).toContain('Connect via CLI'));
 
-      // The failed row keeps the job menu, which opens as a second menu.
-      await openRowMenu('Shell (quiet-brave-owl) (shell)');
-      await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
-      const jobMenu = screen.getAllByRole('menu')[1];
+      // The failed row's menu button stays disabled.
+      expect(await rowMenuButton('Shell (quiet-brave-owl) (shell)')).toBeDisabled();
+    });
+  });
+
+  describe('the menus of experiments and generic tasks', () => {
+    beforeEach(() => {
+      mocks.jobs = [experimentJob, genericJob];
+    });
+
+    it('are the menus of their rows on the Jobs page, with Manage Job before the actions that end the run', async () => {
+      setup();
+      await waitForRuns();
+      await openRowMenu('mnist');
+      await waitFor(() => expect(menuLabels()).toEqual(withManageJob(EXPERIMENT_MENU)));
+      expect(isDangerMenuItem('Kill')).toBe(true);
+      expect(isDangerMenuItem('Manage Job')).toBe(false);
+      await userEvent.keyboard('{Escape}');
+
+      await openRowMenu(/^eval-sweep/);
+      await waitFor(() =>
+        expect(screen.getAllByRole('menu').at(-1)).toHaveTextContent('Copy Task ID'),
+      );
+      const menu = screen.getAllByRole('menu').at(-1) as HTMLElement;
       expect(
-        within(jobMenu)
+        within(menu)
           .getAllByRole('menuitem')
           .map((item) => item.textContent),
-      ).toEqual(['View Logs', 'View Resources', 'Manage Job', 'Kill']);
+      ).toEqual(withManageJob(GENERIC_TASK_MENU));
+    });
+
+    it('open on a right click on the row, as on the Jobs page', async () => {
+      setup();
+      await waitForRuns();
+      await openRowContextMenu('mnist');
+      await waitFor(() => expect(menuLabels()).toEqual(withManageJob(EXPERIMENT_MENU)));
+    });
+
+    it.each([
+      ['an experiment', 'mnist'],
+      ['a generic task', /^eval-sweep/],
+    ])('open Manage Job of %s', async (_, rowText) => {
+      setup();
+      await waitForRuns();
+      await openRowMenu(rowText);
+      await userEvent.click(await screen.findByText('Manage Job'));
+      expect(await screen.findByText(/^Manage Job job-/)).toBeInTheDocument();
+    });
+
+    it('look up the experiments in one request and the generic tasks in another, by their IDs', async () => {
+      const secondExperiment: FullJob = {
+        ...experimentJob,
+        entityId: '13',
+        jobId: 'job-5',
+        name: 'cifar',
+      };
+      const secondGenericTask: FullJob = {
+        ...genericJob,
+        entityId: 'generic-2',
+        jobId: 'job-6',
+        name: 'eval-other',
+      };
+      mocks.jobs = [experimentJob, genericJob, secondExperiment, secondGenericTask];
+      setup();
+      await waitForRuns();
+      expect(getExperiments).toHaveBeenCalledTimes(1);
+      expect(getExperiments).toHaveBeenCalledWith({
+        experimentIdFilter: { incl: [12, 13] },
+        limit: 2,
+      });
+      expect(getGenericTasks).toHaveBeenCalledTimes(1);
+      expect(getGenericTasks).toHaveBeenCalledWith({
+        limit: 2,
+        taskIds: ['generic-1', 'generic-2'],
+      });
+      expect(getTask).not.toHaveBeenCalled();
+    });
+
+    it('look up no kind that is not on the page', async () => {
+      mocks.jobs = [shellJob];
+      setup();
+      await waitForShells();
+      expect(getExperiments).not.toHaveBeenCalled();
+      expect(getGenericTasks).not.toHaveBeenCalled();
+    });
+
+    it('show a disabled menu button, and no right-click menu, until the lookup is done', async () => {
+      const experimentLookup = deferred<ExperimentPagination>();
+      const genericLookup = deferred<GenericTaskPagination>();
+      vi.mocked(getExperiments).mockReturnValue(experimentLookup.promise);
+      vi.mocked(getGenericTasks).mockReturnValue(genericLookup.promise);
+      setup();
+      expect(await rowMenuButton('mnist')).toBeDisabled();
+      expect(await rowMenuButton(/^eval-sweep/)).toBeDisabled();
+      await openRowContextMenu('mnist');
+      expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+
+      await act(async () => {
+        experimentLookup.resolve(experimentsReply([12]));
+        genericLookup.resolve(genericTasksReply(['generic-1']));
+        await Promise.all([experimentLookup.promise, genericLookup.promise]);
+      });
+      await openRowMenu('mnist');
+      await waitFor(() => expect(menuLabels()).toEqual(withManageJob(EXPERIMENT_MENU)));
+      await userEvent.keyboard('{Escape}');
+      await openRowMenu(/^eval-sweep/);
+      await waitFor(() => expect(menuLabels()).toEqual(withManageJob(GENERIC_TASK_MENU)));
+    });
+
+    it('send no second lookup of a row while its first one runs', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const lookup = deferred<ExperimentPagination>();
+        vi.mocked(getExperiments).mockReturnValue(lookup.promise);
+        setup();
+        await screen.findByText('mnist');
+        await waitFor(() => expect(getExperiments).toHaveBeenCalledTimes(1));
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+        await waitFor(() => expect(listings()).toHaveLength(2));
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(getExperiments).toHaveBeenCalledTimes(1);
+        // The generic task, whose lookups are done, is looked up again.
+        expect(getGenericTasks).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keep the menu of the generic task when the lookup of the experiments fails', async () => {
+      vi.mocked(getExperiments).mockRejectedValue(new Error('experiment lookup failed'));
+      setup();
+      await waitForRuns();
+
+      await openRowMenu(/^eval-sweep/);
+      await waitFor(() => expect(menuLabels()).toEqual(withManageJob(GENERIC_TASK_MENU)));
+      // The experiment's menu button stays disabled.
+      expect(await rowMenuButton('mnist')).toBeDisabled();
+    });
+
+    it('look a row up again on the next poll after its lookup failed', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.jobs = [experimentJob];
+        vi.mocked(getExperiments).mockRejectedValueOnce(new Error('experiment lookup failed'));
+        setup();
+        await waitFor(() => expect(getExperiments).toHaveBeenCalledTimes(1));
+        await act(async () => {
+          await Promise.allSettled(
+            vi.mocked(getExperiments).mock.results.map((result) => result.value),
+          );
+        });
+        expect(await rowMenuButton('mnist')).toBeDisabled();
+
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+        await waitFor(() => expect(getExperiments).toHaveBeenCalledTimes(2));
+        await waitFor(async () => expect(await rowMenuButton('mnist')).toBeEnabled());
+        await openRowMenu('mnist');
+        await waitFor(() => expect(menuLabels()).toEqual(withManageJob(EXPERIMENT_MENU)));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leave out Manage Job and the changes of the run where the user cannot control it', async () => {
+      permissions.canModify = false;
+      setup();
+      await waitForRuns();
+      await openRowMenu('mnist');
+      await waitFor(() =>
+        expect(menuLabels()).toEqual([
+          'View Logs',
+          'View Resources',
+          'View in TensorBoard',
+          'Copy Experiment ID',
+          'Hyperparameter Search',
+        ]),
+      );
+    });
+
+    it('leave out Manage Job where the scheduler cannot manage the job', async () => {
+      mocks.jobs = [genericJob];
+      setup(Api.V1SchedulerType.KUBERNETES);
+      await waitForRuns();
+      await openRowMenu(/^eval-sweep/);
+      await waitFor(() => expect(menuLabels()).toEqual(GENERIC_TASK_MENU));
     });
   });
 
