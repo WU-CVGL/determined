@@ -97,6 +97,11 @@ type (
 		// gpus records the GPUs of all registered agents; nil skips the check for GPUs that
 		// another agent reports.
 		gpus *gpuOwners
+		// disables keeps administrators' disables by agent ID; nil keeps them only in memory.
+		disables agentDisables
+		// registrationDisable is the agent's disable, read when it connected to register: the
+		// agent starts with it (agentStarted).
+		registrationDisable *agentDisable
 
 		agentState *agentState
 	}
@@ -524,6 +529,11 @@ func (a *agent) EnableAgent(msg *apiv1.EnableAgentRequest) (*apiv1.EnableAgentRe
 		return nil, errors.New("can't enable agent: agent not started")
 	}
 
+	if a.disables != nil {
+		if _, err := a.disables.remove(context.TODO(), a.id); err != nil {
+			return nil, err
+		}
+	}
 	a.agentState.enable()
 	a.agentState.patchAllSlotsState(patchAllSlotsState{
 		enabled: &a.agentState.enabled,
@@ -545,6 +555,12 @@ func (a *agent) DisableAgent(msg *apiv1.DisableAgentRequest) (*apiv1.DisableAgen
 		return nil, errors.New("can't disable agent: agent not started")
 	}
 
+	// The disable is recorded first: an agent that disconnects registers disabled again.
+	if a.disables != nil {
+		if err := a.disables.put(context.TODO(), a.id, msg.Drain); err != nil {
+			return nil, err
+		}
+	}
 	// Mark current agent as disabled with RP.
 	a.agentState.disable(msg.Drain)
 	// Update individual slot state.
@@ -796,6 +812,13 @@ func (a *agent) agentStarted(agentStarted *aproto.AgentStarted) {
 	a.agentState = newAgentState(a.id, a.maxZeroSlotContainers)
 	a.agentState.handler = a
 	a.agentState.resourcePoolName = a.resourcePoolName
+	// An agent that an administrator disabled registers disabled, its slots too, before the pool
+	// hears of it.
+	if d := a.registrationDisable; d != nil {
+		a.syslog.WithField("draining", d.Draining).Info("agent registers disabled")
+		a.agentState.applyDisable(d)
+		a.registrationDisable = nil
+	}
 	a.agentState.agentStarted(agentStarted)
 
 	a.syslog.Infof("adding agent: %s", a.agentState.agentID())
@@ -858,6 +881,10 @@ func (a *agent) summarize() model.AgentSummary {
 		Version:       a.version,
 	}
 
+	if d := a.registrationDisable; a.agentState == nil && d != nil {
+		result.Enabled = false
+		result.Draining = d.Draining
+	}
 	if a.agentState != nil {
 		result.Slots = a.agentState.getSlotsSummary(fmt.Sprintf("/agents/%s", a.id))
 		result.Enabled = a.agentState.enabled

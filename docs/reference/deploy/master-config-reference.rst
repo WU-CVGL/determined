@@ -835,6 +835,13 @@ agent cannot accept new work, but its slots and running containers are retained 
 values tolerate longer connection failures at the cost of delaying failed-agent cleanup and making
 the unavailable capacity visible for longer.
 
+An agent that an administrator disabled (``det agent disable``, with or without ``--drain``) stays
+disabled, and draining if it was, when it reconnects within this period, when it registers again
+after it, for example after a host reboot, and after a master restart. Only ``det agent enable``
+enables it. The master keeps the disable by agent ID: an agent that does not come back keeps it, and
+an agent that registers later with the same ID starts disabled. Enabling an agent that is not
+connected deletes its disable, so that it registers enabled.
+
 ``agent_reattach_enabled`` (deprecated)
 ========================================
 

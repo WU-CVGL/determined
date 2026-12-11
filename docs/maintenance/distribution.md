@@ -123,7 +123,8 @@ control of its host and belongs only on trusted agent machines.
 A live cluster can be upgraded in two ways. For a cold upgrade, disable
 agents and wait for running tasks to checkpoint and stop, then take a
 PostgreSQL backup. Start the new master, confirm database migration and login,
-then reconnect or update agents and verify tasks, metrics, and checkpoints. To
+then reconnect or update agents, enable them again, and verify tasks, metrics,
+and checkpoints. To
 keep tasks running, take the backup, replace the master, and then replace the
 agents one node at a time, as described in
 [upgrade with running tasks](hot-upgrade.md). Tasks that write output are

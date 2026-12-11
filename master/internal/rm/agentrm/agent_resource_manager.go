@@ -281,11 +281,7 @@ func (a *ResourceManager) DisableSlot(req *apiv1.DisableSlotRequest) (*apiv1.Dis
 
 // EnableAgent implements rm.ResourceManager.
 func (a *ResourceManager) EnableAgent(msg *apiv1.EnableAgentRequest) (*apiv1.EnableAgentResponse, error) {
-	agent, ok := a.agentService.get(aproto.ID(msg.AgentId))
-	if !ok {
-		return nil, api.NotFoundErrs("agent", msg.AgentId, true)
-	}
-	return agent.EnableAgent(msg)
+	return a.agentService.enable(msg)
 }
 
 // EnableSlot implements rm.ResourceManager.
