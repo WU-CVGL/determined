@@ -1,6 +1,7 @@
 package agentrm
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"strconv"
@@ -11,12 +12,14 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/soheilhy/cmux"
 
+	"github.com/determined-ai/determined/master/internal/api"
 	"github.com/determined-ai/determined/master/internal/config"
 	"github.com/determined-ai/determined/master/internal/connsave"
 	"github.com/determined-ai/determined/master/internal/rm/tasklist"
 	"github.com/determined-ai/determined/master/pkg/aproto"
 	"github.com/determined-ai/determined/master/pkg/model"
 	"github.com/determined-ai/determined/master/pkg/syncx/queue"
+	"github.com/determined-ai/determined/proto/pkg/agentv1"
 	"github.com/determined-ai/determined/proto/pkg/apiv1"
 )
 
@@ -43,6 +46,9 @@ type agents struct {
 	registry     *poolRegistry
 	opts         *aproto.MasterSetAgentOptions
 	gpus         *gpuOwners
+	// disables keeps administrators' disables by agent ID; nil keeps them only in memory, for as
+	// long as an agent stays registered.
+	disables agentDisables
 }
 
 func newAgentService(
@@ -63,6 +69,7 @@ func newAgentService(
 	if !restorePersistedAgents {
 		return a, agentUpdates
 	}
+	a.disables = dbAgentDisables{}
 
 	// TODO(ilia): only restore the agents which have some non-zero state.
 	// Currently, if an agent tries to reconnect and it was not restored here,
@@ -75,7 +82,21 @@ func newAgentService(
 	a.syslog.Debugf("agent states to restore: %d", len(agentStates))
 	badAgentIds := []aproto.ID{}
 
+	// A restored agent is disabled as the administrator left it, whatever its snapshot says.
+	disables, disablesErr := a.disables.list(context.TODO())
+	if disablesErr != nil {
+		a.syslog.WithError(disablesErr).
+			Error("failed to read the disables of agents; restored agents keep the snapshot's")
+	}
+
 	for agentID, state := range agentStates {
+		if disablesErr == nil {
+			if d, ok := disables[agentID]; ok {
+				state.applyDisable(&d)
+			} else {
+				state.applyDisable(nil)
+			}
+		}
 		var agentRef *agent
 		agentRef, err = a.createAgent(agentID, state.resourcePoolName, a.opts, &state, func() {
 			tasklist.DeleteIf(a.agents, agentID, agentRef)
@@ -174,7 +195,15 @@ func (a *agents) HandleWebsocketConnection(msg webSocketRequest) error {
 		return aproto.ErrAgentMustReconnect
 	}
 
-	// Finally, this must not be a recovery flow, so just create the agent actor.
+	// Finally, this must not be a recovery flow, so just create the agent actor. An agent that an
+	// administrator disabled registers disabled; if that is unknown, it does not register.
+	var disable *agentDisable
+	if a.disables != nil {
+		if disable, err = a.disables.get(context.TODO(), id); err != nil {
+			a.syslog.WithError(err).Errorf("refusing agent %s", id)
+			return err
+		}
+	}
 	resourcePool := msg.echoCtx.QueryParam("resource_pool")
 	// Unregister removes only this agent: a newer agent may be registered under the same ID by then.
 	var ref *agent
@@ -182,6 +211,9 @@ func (a *agents) HandleWebsocketConnection(msg webSocketRequest) error {
 	if err != nil {
 		return err
 	}
+	ref.mu.Lock()
+	ref.registrationDisable = disable
+	ref.mu.Unlock()
 
 	err = a.agents.Add(id, ref)
 	if err != nil {
@@ -235,8 +267,35 @@ func (a *agents) createAgent(
 	)
 	ref.mu.Lock()
 	ref.gpus = a.gpus
+	ref.disables = a.disables
 	ref.mu.Unlock()
 	return ref, nil
+}
+
+// enable enables an agent. For an agent that is not registered, it deletes the agent's disable, so
+// that the agent registers enabled; an agent that is neither registered nor disabled is not found.
+// It holds the lock that a registration holds from reading the disable to adding the agent.
+func (a *agents) enable(msg *apiv1.EnableAgentRequest) (*apiv1.EnableAgentResponse, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	id := aproto.ID(msg.AgentId)
+	if ref, ok := a.agents.Load(id); ok {
+		return ref.EnableAgent(msg)
+	}
+	if a.disables != nil {
+		removed, err := a.disables.remove(context.TODO(), id)
+		if err != nil {
+			return nil, err
+		}
+		if removed {
+			a.syslog.Infof("enabled agent %s, which is not connected", id)
+			return &apiv1.EnableAgentResponse{
+				Agent: &agentv1.Agent{Id: msg.AgentId, Enabled: true},
+			}, nil
+		}
+	}
+	return nil, api.NotFoundErrs("agent", msg.AgentId, true)
 }
 
 func (a *agents) summarize() model.AgentsSummary {

@@ -27,8 +27,9 @@ To upgrade this fork's master and agents while tasks keep running, follow
 :doc:`/maintenance/hot-upgrade` instead.
 
 Before starting an upgrade, first follow the steps below to safely shut down the cluster. Once the
-upgrade is complete and Determined is restarted, all suspended experiments will be resumed
-automatically.
+upgrade is complete and Determined is restarted, enable the agents again with ``det -m
+<MASTER_ADDRESS> agent enable --all``; all suspended experiments then resume automatically. A
+disabled agent stays disabled when it or the master restarts.
 
 #. Disable all Determined agents in the cluster:
 
