@@ -141,10 +141,10 @@ func (m *Master) taskResourceDependencies() taskResourceDependencies {
 				return err
 			}
 			viewer, err := jobprivacy.NewViewer(ctx, user)
-			if err != nil || viewer.Admin {
+			if err != nil {
 				return err
 			}
-			return jobprivacy.RequireTaskOwner(ctx, viewer.ID, model.TaskID(taskID))
+			return jobprivacy.RequireTask(ctx, viewer, model.TaskID(taskID), jobprivacy.Resources)
 		},
 		allocationBelongs: func(ctx context.Context, taskID, allocationID string) (bool, error) {
 			return db.Bun().NewSelect().Table("allocations").
@@ -320,6 +320,9 @@ func authorizeTaskResources(ctx context.Context, user model.User, taskID string,
 		return echo.NewHTTPError(http.StatusBadRequest, "task_id is required")
 	}
 	if err := deps.authorize(ctx, user, taskID); err != nil {
+		if status.Code(err) == codes.Unavailable {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "task resource permissions are temporarily unavailable")
+		}
 		if code := grpcTaskResourcesAuthCode(err); code != 0 {
 			return echo.NewHTTPError(code, api.NotFoundErrMsg("task", taskID))
 		}

@@ -34,7 +34,7 @@ import workspaceStore from 'stores/workspaces';
 import { ApiState, ExperimentBase, TrialDetails, ValueOf, Workspace } from 'types';
 import handleError, { ErrorType } from 'utils/error';
 import { isSingleTrialExperiment } from 'utils/experiment';
-import { jobDisplayName, logsHidden } from 'utils/jobPrivacy';
+import { jobDisplayName, logsHidden, resourcesHidden } from 'utils/jobPrivacy';
 import { useObservable } from 'utils/observable';
 import { isAborted, isNotFound } from 'utils/service';
 import { capitalize } from 'utils/string';
@@ -259,7 +259,11 @@ const TrialDetailsComp: React.FC = () => {
       });
     }
 
-    if (trial.taskId && (resourcesEnabled || tabKey === TabType.Resources)) {
+    if (
+      trial.taskId &&
+      ((resourcesEnabled && !resourcesHidden(experiment?.capabilities)) ||
+        tabKey === TabType.Resources)
+    ) {
       tabs.splice(-1, 0, {
         children: (
           <TaskResourcesPanel

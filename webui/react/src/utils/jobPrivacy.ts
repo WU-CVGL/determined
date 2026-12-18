@@ -19,6 +19,9 @@ export const titleHidden = (capabilities?: JobCapabilities): boolean =>
 export const logsHidden = (capabilities?: JobCapabilities): boolean =>
   capabilities?.viewLogs === false;
 
+export const resourcesHidden = (capabilities?: JobCapabilities): boolean =>
+  capabilities?.viewResources === false;
+
 export const configHidden = (capabilities?: JobCapabilities): boolean =>
   capabilities?.viewConfig === false;
 
@@ -69,6 +72,7 @@ export const JOB_CONTENT_KINDS = [
   V1JobContentKind.TITLE,
   V1JobContentKind.LOGS,
   V1JobContentKind.CONFIG,
+  V1JobContentKind.RESOURCES,
 ] as const;
 export type JobContentKind = (typeof JOB_CONTENT_KINDS)[number];
 

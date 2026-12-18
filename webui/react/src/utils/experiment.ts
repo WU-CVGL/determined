@@ -27,7 +27,7 @@ import {
   WorkspacePermissionsArgs,
 } from 'types';
 import { deletePathList, getPathList, isNumber, setPathList, unflattenObject } from 'utils/data';
-import { configHidden, titleHidden } from 'utils/jobPrivacy';
+import { configHidden, resourcesHidden, titleHidden } from 'utils/jobPrivacy';
 
 type ExperimentChecker = (
   experiment: ProjectExperiment,
@@ -218,7 +218,7 @@ const experimentCheckers: Record<ExperimentAction, ExperimentChecker> = {
   // Logs belong to trials: an experiment without a trial yet has none to show.
   [ExperimentAction.ViewLogs]: (experiment) => experiment.numTrials > 0,
 
-  [ExperimentAction.ViewResources]: alwaysTrueExperimentChecker,
+  [ExperimentAction.ViewResources]: (experiment) => !resourcesHidden(experiment.capabilities),
 
   [ExperimentAction.SwitchPin]: alwaysTrueExperimentChecker,
 

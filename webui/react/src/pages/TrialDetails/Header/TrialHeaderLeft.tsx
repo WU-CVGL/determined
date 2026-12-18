@@ -50,6 +50,7 @@ const TrialHeaderLeft: React.FC<Props> = ({ experiment, trial }: Props) => {
       </div>
       {trial.taskId && (
         <TaskResourcesLink
+          capabilities={experiment.capabilities}
           className={css.resources}
           nativeUrl={`${paths.trialDetails(trial.id, trial.experimentId)}/resources`}
           target={{ endTime: trial.endTime, startTime: trial.startTime, taskId: trial.taskId }}

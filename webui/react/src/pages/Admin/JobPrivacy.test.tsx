@@ -17,6 +17,7 @@ const POLICY: V1JobPrivacyRule[] = [
   { kind: V1JobContentKind.TITLE, newJobAudience: { allUsers: true }, sharingAllowed: true },
   { kind: V1JobContentKind.LOGS, newJobAudience: { allUsers: true }, sharingAllowed: true },
   { kind: V1JobContentKind.CONFIG, newJobAudience: { allUsers: false }, sharingAllowed: false },
+  { kind: V1JobContentKind.RESOURCES, newJobAudience: { allUsers: true }, sharingAllowed: true },
 ];
 
 const user = userEvent.setup();
@@ -53,7 +54,7 @@ describe('Admin Job Privacy', () => {
 
   it('shows the policy of each kind', async () => {
     await setup();
-    ['Content', 'Sharing', 'New jobs', 'Titles', 'Logs', 'Config'].forEach((text) =>
+    ['Content', 'Sharing', 'New jobs', 'Titles', 'Logs', 'Config', 'Resources'].forEach((text) =>
       expect(screen.getByText(text)).toBeInTheDocument(),
     );
     expect(shown('sharing', V1JobContentKind.TITLE)).toBe('Allowed');
@@ -75,6 +76,7 @@ describe('Admin Job Privacy', () => {
       POLICY[0],
       { kind: V1JobContentKind.LOGS, newJobAudience: { allUsers: false }, sharingAllowed: false },
       POLICY[2],
+      POLICY[3],
     ];
     vi.mocked(putJobPrivacyPolicy).mockResolvedValue(saved);
     await setup();
@@ -91,6 +93,7 @@ describe('Admin Job Privacy', () => {
           newJobAudience: { allUsers: false },
           sharingAllowed: false,
         },
+        POLICY[3],
       ],
     });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());

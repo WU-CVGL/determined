@@ -677,6 +677,7 @@ describe('JobQueue', () => {
             manageSharing: true,
             viewConfig: true,
             viewLogs: true,
+            viewResources: true,
             viewTitle: true,
           },
         },

@@ -24,7 +24,7 @@ import { V1TaskService, V1TaskServiceState } from 'services/api-ts-sdk';
 import { errorText } from 'services/taskService';
 import { CommandState, CommandTask, InteractiveTaskTab, TaskItem } from 'types';
 import handleError, { ErrorLevel, ErrorType, handleWarning } from 'utils/error';
-import { jobDisplayName, logsHidden, titleHidden } from 'utils/jobPrivacy';
+import { jobDisplayName, logsHidden, resourcesHidden, titleHidden } from 'utils/jobPrivacy';
 import { isNotFound } from 'utils/service';
 import {
   canOpenShellTerminal,
@@ -372,11 +372,14 @@ export const InteractiveTask: React.FC = () => {
     if (canOpenTaskService(services, 'vscode')) keys.push(InteractiveTaskTab.VSCode);
     if (canOpenTaskService(services, 'tensorboard')) keys.push(InteractiveTaskTab.TensorBoard);
     keys.push(InteractiveTaskTab.Logs);
-    if (resourcesEnabled || requestedTab === InteractiveTaskTab.Resources) {
+    if (
+      (resourcesEnabled && !resourcesHidden(capabilities)) ||
+      requestedTab === InteractiveTaskTab.Resources
+    ) {
       keys.push(InteractiveTaskTab.Resources);
     }
     return keys;
-  }, [requestedTab, resourcesEnabled, services, terminalEnabled]);
+  }, [capabilities, requestedTab, resourcesEnabled, services, terminalEnabled]);
 
   const activeKey = tabKeys.find((key) => key === requestedTab) ?? tabKeys[0];
 

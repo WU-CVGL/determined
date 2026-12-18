@@ -160,6 +160,12 @@ message PatchMyJobPrivacyRequest {
   bool reset_new_job_titles = 5;
   // Return the logs audience of new jobs to the cluster default.
   bool reset_new_job_logs = 6;
+  // Whether the user's jobs can share resource measurements.
+  optional bool share_resources = 7;
+  // The resources audience of new jobs.
+  determined.job.v1.JobAudience new_job_resources = 8;
+  // Return the resources audience to the cluster default.
+  bool reset_new_job_resources = 9;
 }
 
 // Response to PatchMyJobPrivacyRequest.
@@ -204,6 +210,8 @@ message PatchJobSharingRequest {
   determined.job.v1.JobAudience logs = 3;
   // Who may read the job's config.
   determined.job.v1.JobAudience config = 4;
+  // Who may view the Resources dashboard.
+  determined.job.v1.JobAudience resources = 5;
 }
 
 // Response to PatchJobSharingRequest.

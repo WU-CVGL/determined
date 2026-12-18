@@ -771,12 +771,15 @@ export interface TrialSummary extends TrialItem {
  * What the viewer may do with a job's content, as the master computes it. Unset where the master
  * does not send it: an older master, or a job the list leaves out.
  */
-export const JobCapabilities: t.Type<Api.V1JobCapabilities> = t.type({
-  manageSharing: t.boolean,
-  viewConfig: t.boolean,
-  viewLogs: t.boolean,
-  viewTitle: t.boolean,
-});
+export const JobCapabilities: t.Type<Api.V1JobCapabilities> = t.intersection([
+  t.type({
+    manageSharing: t.boolean,
+    viewConfig: t.boolean,
+    viewLogs: t.boolean,
+    viewTitle: t.boolean,
+  }),
+  t.partial({ viewResources: t.boolean }),
+]);
 export type JobCapabilities = t.TypeOf<typeof JobCapabilities>;
 
 // we're declaring the type here so if/when the types drift we know to fix it

@@ -26,12 +26,14 @@ const ROW_LABELS: Record<JobContentKind, string> = {
   [V1JobContentKind.TITLE]: 'Title',
   [V1JobContentKind.LOGS]: 'Logs',
   [V1JobContentKind.CONFIG]: 'Config',
+  [V1JobContentKind.RESOURCES]: 'Resources',
 };
 
 const FIELDS = {
   [V1JobContentKind.TITLE]: 'title',
   [V1JobContentKind.LOGS]: 'logs',
   [V1JobContentKind.CONFIG]: 'config',
+  [V1JobContentKind.RESOURCES]: 'resources',
 } as const satisfies Record<JobContentKind, keyof V1PatchJobSharingRequest>;
 
 type Choices = Record<JobContentKind, Choice>;
@@ -44,6 +46,7 @@ const choicesOf = ({ sharing }: JobSharingSettings): Choices => {
     [V1JobContentKind.TITLE]: choice(V1JobContentKind.TITLE),
     [V1JobContentKind.LOGS]: choice(V1JobContentKind.LOGS),
     [V1JobContentKind.CONFIG]: choice(V1JobContentKind.CONFIG),
+    [V1JobContentKind.RESOURCES]: choice(V1JobContentKind.RESOURCES),
   };
 };
 

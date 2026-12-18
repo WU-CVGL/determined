@@ -26,18 +26,19 @@ var audiences = map[string][]string{"NULL": audNull, "{}": audNone, "{authentica
 
 // switchSet is an owner's preference row, or none.
 type switchSet struct {
-	name           string
-	titles, logs   bool
-	hasPreferences bool
+	name                    string
+	titles, logs, resources bool
+	hasPreferences          bool
 }
 
-// switchSets are the owner preferences of the tests. Without a row both switches are on.
+// switchSets are the owner preferences of the tests. Without a row all switches are on.
 var switchSets = []switchSet{
-	{name: "no row", titles: true, logs: true},
-	{name: "both on", titles: true, logs: true, hasPreferences: true},
-	{name: "titles off", titles: false, logs: true, hasPreferences: true},
-	{name: "logs off", titles: true, logs: false, hasPreferences: true},
-	{name: "both off", titles: false, logs: false, hasPreferences: true},
+	{name: "no row", titles: true, logs: true, resources: true},
+	{name: "all on", titles: true, logs: true, resources: true, hasPreferences: true},
+	{name: "titles off", titles: false, logs: true, resources: true, hasPreferences: true},
+	{name: "logs off", titles: true, logs: false, resources: true, hasPreferences: true},
+	{name: "resources off", titles: true, logs: true, resources: false, hasPreferences: true},
+	{name: "all off", titles: false, logs: false, hasPreferences: true},
 }
 
 // policies are every combination of allowed and forbidden kinds. A forbidden kind stands for a
@@ -47,11 +48,14 @@ func policies() []Policy {
 	for _, t := range []bool{true, false} {
 		for _, l := range []bool{true, false} {
 			for _, c := range []bool{true, false} {
-				out = append(out, Policy{
-					Title:  KindPolicy{Allowed: t, NewJobAudience: audAll},
-					Logs:   KindPolicy{Allowed: l, NewJobAudience: audAll},
-					Config: KindPolicy{Allowed: c, NewJobAudience: audAll},
-				})
+				for _, r := range []bool{true, false} {
+					out = append(out, Policy{
+						Title:     KindPolicy{Allowed: t, NewJobAudience: audAll},
+						Logs:      KindPolicy{Allowed: l, NewJobAudience: audAll},
+						Resources: KindPolicy{Allowed: r, NewJobAudience: audAll},
+						Config:    KindPolicy{Allowed: c, NewJobAudience: audAll},
+					})
+				}
 			}
 		}
 	}
@@ -78,7 +82,7 @@ func TestEffective(t *testing.T) {
 								j := JobFacts{
 									JobID: "j", OwnerID: ownerID, Exists: exists,
 									Title: ta, Logs: la, Config: ca,
-									ShareTitles: sw.titles, ShareLogs: sw.logs,
+									ShareTitles: sw.titles, ShareLogs: sw.logs, ShareResources: sw.resources, Resources: ca,
 								}
 								name := fmt.Sprintf("%+v/%s/%s,%s,%s/ownerless=%v/exists=%v",
 									p, sw.name, tn, ln, cn, ownerless, exists)
@@ -100,9 +104,10 @@ func TestEffective(t *testing.T) {
 
 								wantTitle := p.Title.Allowed && sw.titles && isOpen(ta)
 								want := Caps{
-									ViewTitle:  wantTitle,
-									ViewLogs:   wantTitle && p.Logs.Allowed && sw.logs && isOpen(la),
-									ViewConfig: wantTitle && p.Config.Allowed && isOpen(ca),
+									ViewTitle:     wantTitle,
+									ViewResources: wantTitle && p.Resources.Allowed && sw.resources && isOpen(ca),
+									ViewLogs:      wantTitle && p.Logs.Allowed && sw.logs && isOpen(la),
+									ViewConfig:    wantTitle && p.Config.Allowed && isOpen(ca),
 								}
 								require.Equal(t, want, got, name)
 								require.False(t, got.ManageSharing, name)
@@ -163,9 +168,10 @@ func TestPolicyFromRows(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	require.Equal(t, Policy{
-		Title:  KindPolicy{Allowed: true, NewJobAudience: audAll},
-		Logs:   KindPolicy{Allowed: false, NewJobAudience: audNone},
-		Config: KindPolicy{Allowed: true, NewJobAudience: audNone},
+		Title:     KindPolicy{Allowed: true, NewJobAudience: audAll},
+		Logs:      KindPolicy{Allowed: false, NewJobAudience: audNone},
+		Config:    KindPolicy{Allowed: true, NewJobAudience: audNone},
+		Resources: KindPolicy{NewJobAudience: audNone},
 	}, p)
 
 	// A missing row forbids its kind, with the audience {}.
@@ -176,10 +182,11 @@ func TestPolicyFromRows(t *testing.T) {
 	require.Equal(t, KindPolicy{Allowed: false, NewJobAudience: audNone}, p.Logs)
 	require.Equal(t, KindPolicy{Allowed: false, NewJobAudience: audNone}, p.Config)
 	require.NotNil(t, p.Logs.NewJobAudience)
+	require.Equal(t, KindPolicy{NewJobAudience: audNone}, p.Resources)
 }
 
 func TestDeniedErrors(t *testing.T) {
-	for k, msg := range map[Kind]string{Logs: "logs not shared", Config: "config not shared"} {
+	for k, msg := range map[Kind]string{Logs: "logs not shared", Config: "config not shared", Resources: "resources not shared"} {
 		err := deniedError(k)
 		require.Equal(t, codes.PermissionDenied, status.Code(err))
 		require.Equal(t, msg, status.Convert(err).Message())
@@ -198,8 +205,8 @@ func TestKinds(t *testing.T) {
 	require.False(t, ok)
 	_, ok = KindFromProto(jobv1.JobContentKind(42))
 	require.False(t, ok)
-	require.Equal(t, []string{"title", "logs", "config"},
-		[]string{Title.String(), Logs.String(), Config.String()})
+	require.Equal(t, []string{"title", "logs", "config", "resources"},
+		[]string{Title.String(), Logs.String(), Config.String(), Resources.String()})
 }
 
 func TestCapsProto(t *testing.T) {
@@ -236,6 +243,7 @@ func TestPolicyRules(t *testing.T) {
 			Kind: jobv1.JobContentKind_JOB_CONTENT_KIND_CONFIG, SharingAllowed: true,
 			NewJobAudience: &jobv1.JobAudience{AllUsers: true},
 		},
+		{Kind: jobv1.JobContentKind_JOB_CONTENT_KIND_RESOURCES, NewJobAudience: &jobv1.JobAudience{}},
 	}
 	require.Len(t, got, len(want))
 	for i := range want {

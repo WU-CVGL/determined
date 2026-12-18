@@ -7,7 +7,13 @@ import { FullJob, JobState, JobType } from 'types';
 
 import { columns } from './JobQueue.table';
 
-const hidden = { manageSharing: false, viewConfig: false, viewLogs: false, viewTitle: false };
+const hidden = {
+  manageSharing: false,
+  viewConfig: false,
+  viewLogs: false,
+  viewResources: false,
+  viewTitle: false,
+};
 
 const job = (type: JobType, entityId: string): FullJob => ({
   allocatedSlots: 1,

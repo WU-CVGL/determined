@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { ThemeProvider } from 'components/ThemeProvider';
 import usePageVisibility from 'hooks/usePageVisibility';
+import useTaskResourcesEnabled from 'hooks/useTaskResourcesEnabled';
 import { getShells, getTask } from 'services/api';
 import { V1TaskType } from 'services/api-ts-sdk';
 import { detApi } from 'services/apiConfig';
@@ -15,6 +16,13 @@ import { TaskLogsWrapper } from './TaskLogs';
 
 const TASK_ID = '0123abcd-4567-89ef';
 
+vi.mock('hooks/useTaskResourcesEnabled', () => ({ default: vi.fn(() => true) }));
+vi.mock('hooks/useGrafanaTaskResources', () => ({
+  default: () => ({
+    dashboard_url: 'https://grafana.example/d/det-task-resources',
+    det_cluster: 'lab',
+  }),
+}));
 vi.mock('services/api', () => ({
   getCommand: vi.fn(() => Promise.reject(new Error('no command record'))),
   getGenericTask: vi.fn(() => Promise.resolve(undefined)),
@@ -49,6 +57,7 @@ const withLogs = (viewLogs: boolean): JobCapabilities => ({
   manageSharing: false,
   viewConfig: false,
   viewLogs,
+  viewResources: viewLogs,
   viewTitle: true,
 });
 
@@ -107,6 +116,7 @@ const setup = (url: string) =>
 describe('TaskLogs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useTaskResourcesEnabled).mockReturnValue(true);
     master.failTask = false;
     master.shells = [];
     master.taskCapabilities = withLogs(true);
@@ -133,6 +143,23 @@ describe('TaskLogs', () => {
       'href',
       `/shell/${TASK_ID}/logs`,
     );
+  });
+
+  it('removes the native Resources link when only logs remain shared', async () => {
+    setup(`/shell/${TASK_ID}/logs`);
+    await screen.findByRole('link', { name: 'Resources' });
+    master.taskCapabilities = { ...withLogs(true), viewResources: false };
+    await comeBack(2);
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Resources/ })).toBeNull());
+    expect(screen.getByTestId('log-viewer')).toBeInTheDocument();
+  });
+
+  it('keeps the external Grafana link independent of native Resources sharing', async () => {
+    vi.mocked(useTaskResourcesEnabled).mockReturnValue(false);
+    master.taskCapabilities = { ...withLogs(true), viewResources: false };
+    setup(`/shell/${TASK_ID}/logs`);
+    const link = await screen.findByRole('link', { name: 'Task Resources' });
+    expect(link.getAttribute('href')).toContain('https://grafana.example/');
   });
 
   it('opens no stream for logs that the task does not share, with no lookup of its type', async () => {

@@ -521,6 +521,7 @@ describe('InteractiveTask', () => {
       manageSharing: false,
       viewConfig: false,
       viewLogs: false,
+      viewResources: false,
       viewTitle: false,
     };
     vi.mocked(getShells).mockResolvedValue([{ ...shell, capabilities, name: undefined }]);
@@ -539,7 +540,13 @@ describe('InteractiveTask', () => {
   });
 
   it('looks the shell up again after its sharing was saved', async () => {
-    const capabilities = { manageSharing: true, viewConfig: true, viewLogs: true, viewTitle: true };
+    const capabilities = {
+      manageSharing: true,
+      viewConfig: true,
+      viewLogs: true,
+      viewResources: true,
+      viewTitle: true,
+    };
     const rule = { newJobAudience: { allUsers: true }, sharingAllowed: true };
     vi.mocked(getShells).mockResolvedValue([{ ...shell, capabilities, jobId: 'job-7' }]);
     vi.mocked(getJobSharing).mockResolvedValue({
@@ -893,6 +900,7 @@ describe('InteractiveTask capabilities', () => {
     manageSharing,
     viewConfig: viewTitle,
     viewLogs,
+    viewResources: viewLogs,
     viewTitle,
   });
 

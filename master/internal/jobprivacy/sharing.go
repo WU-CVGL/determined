@@ -21,9 +21,9 @@ import (
 
 // Sharing is a job's own sharing.
 type Sharing struct {
-	// Title, Logs and Config are the job's audiences; nil (NULL) is a job created before job
+	// Title, Logs, Config and Resources are the job's audiences; nil (NULL) is a job created before job
 	// privacy.
-	Title, Logs, Config []string
+	Title, Logs, Config, Resources []string
 	// UpdatedBy and UpdatedAt record the last change; nil when the sharing was never changed.
 	UpdatedBy *model.UserID
 	UpdatedAt *time.Time
@@ -32,9 +32,10 @@ type Sharing struct {
 // Proto is the API representation of the sharing.
 func (s Sharing) Proto() *jobv1.JobSharing {
 	out := &jobv1.JobSharing{
-		Title:  AudienceProto(s.Title),
-		Logs:   AudienceProto(s.Logs),
-		Config: AudienceProto(s.Config),
+		Title:     AudienceProto(s.Title),
+		Logs:      AudienceProto(s.Logs),
+		Resources: AudienceProto(s.Resources),
+		Config:    AudienceProto(s.Config),
 	}
 	if s.UpdatedBy != nil {
 		by := int32(*s.UpdatedBy)
@@ -49,26 +50,28 @@ func (s Sharing) Proto() *jobv1.JobSharing {
 // SharingPatch is a change of a job's sharing. A nil field is kept; true is all users and false
 // is the owner and admins only.
 type SharingPatch struct {
-	Title, Logs, Config *bool
+	Title, Logs, Config, Resources *bool
 }
 
 // sharingRow is the sharing columns of a jobs row.
 type sharingRow struct {
 	bun.BaseModel `bun:"table:jobs"`
 
-	JobID            model.JobID   `bun:"job_id,pk"`
-	OwnerID          *model.UserID `bun:"owner_id"`
-	TitleAudience    []string      `bun:"title_audience,array"`
-	LogsAudience     []string      `bun:"logs_audience,array"`
-	ConfigAudience   []string      `bun:"config_audience,array"`
-	SharingUpdatedBy *model.UserID `bun:"sharing_updated_by"`
-	SharingUpdatedAt *time.Time    `bun:"sharing_updated_at"`
+	JobID             model.JobID   `bun:"job_id,pk"`
+	OwnerID           *model.UserID `bun:"owner_id"`
+	TitleAudience     []string      `bun:"title_audience,array"`
+	LogsAudience      []string      `bun:"logs_audience,array"`
+	ResourcesAudience []string      `bun:"resources_audience,array"`
+	ConfigAudience    []string      `bun:"config_audience,array"`
+	SharingUpdatedBy  *model.UserID `bun:"sharing_updated_by"`
+	SharingUpdatedAt  *time.Time    `bun:"sharing_updated_at"`
 }
 
 func (r sharingRow) sharing() Sharing {
 	return Sharing{
 		Title:     r.TitleAudience,
 		Logs:      r.LogsAudience,
+		Resources: r.ResourcesAudience,
 		Config:    r.ConfigAudience,
 		UpdatedBy: r.SharingUpdatedBy,
 		UpdatedAt: r.SharingUpdatedAt,
@@ -110,7 +113,7 @@ func GetSharing(ctx context.Context, v Viewer, jobID model.JobID) (Sharing, erro
 
 // PatchSharing changes the sharing of a job for its owner or an admin, records who changed it and
 // returns it. A kind set to all users that the policy forbids is FailedPrecondition. The audiences
-// are stored as sent: logs or config shared with an unshared title stay unreadable, because the
+// are stored as sent: logs, resources or config shared with an unshared title stay unreadable, because the
 // rule needs the title for them. A patch without changes returns the sharing as it is.
 func PatchSharing(
 	ctx context.Context, v Viewer, jobID model.JobID, patch SharingPatch,
@@ -121,7 +124,7 @@ func PatchSharing(
 		if err != nil {
 			return err
 		}
-		if patch.Title == nil && patch.Logs == nil && patch.Config == nil {
+		if patch.Title == nil && patch.Logs == nil && patch.Config == nil && patch.Resources == nil {
 			out = row.sharing()
 			return nil
 		}
@@ -130,7 +133,7 @@ func PatchSharing(
 			return err
 		}
 		if err := requireAllowed(p, map[Kind]*bool{
-			Title: patch.Title, Logs: patch.Logs, Config: patch.Config,
+			Title: patch.Title, Logs: patch.Logs, Config: patch.Config, Resources: patch.Resources,
 		}); err != nil {
 			return err
 		}
@@ -140,17 +143,20 @@ func PatchSharing(
 		if patch.Logs != nil {
 			row.LogsAudience = Audience(*patch.Logs)
 		}
+		if patch.Resources != nil {
+			row.ResourcesAudience = Audience(*patch.Resources)
+		}
 		if patch.Config != nil {
 			row.ConfigAudience = Audience(*patch.Config)
 		}
 		// The unchanged audiences are written back as they were read under the row lock.
 		if err := tx.NewRaw(`UPDATE jobs SET
-				title_audience = ?, logs_audience = ?, config_audience = ?,
+				title_audience = ?, logs_audience = ?, config_audience = ?, resources_audience = ?,
 				sharing_updated_by = ?, sharing_updated_at = NOW()
 			WHERE job_id = ?
 			RETURNING sharing_updated_by, sharing_updated_at`,
 			pgdialect.Array(row.TitleAudience), pgdialect.Array(row.LogsAudience),
-			pgdialect.Array(row.ConfigAudience), v.ID, jobID,
+			pgdialect.Array(row.ConfigAudience), pgdialect.Array(row.ResourcesAudience), v.ID, jobID,
 		).Scan(ctx, &row.SharingUpdatedBy, &row.SharingUpdatedAt); err != nil {
 			return fmt.Errorf("writing the sharing of job %s: %w", jobID, err)
 		}

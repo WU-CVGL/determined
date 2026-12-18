@@ -23,10 +23,12 @@ import (
 	detcontext "github.com/determined-ai/determined/master/internal/context"
 	"github.com/determined-ai/determined/master/internal/db"
 	expauth "github.com/determined-ai/determined/master/internal/experiment"
+	"github.com/determined-ai/determined/master/internal/jobprivacy"
 	taskPkg "github.com/determined-ai/determined/master/internal/task"
 	"github.com/determined-ai/determined/master/pkg/model"
 	"github.com/determined-ai/determined/master/pkg/ptrs"
 	"github.com/determined-ai/determined/proto/pkg/apiv1"
+	"github.com/determined-ai/determined/proto/pkg/jobv1"
 )
 
 func TestTaskResourcesUsesGetTaskRBACBeforePrometheus(t *testing.T) {
@@ -366,11 +368,14 @@ func TestTaskResourceGPUSets(t *testing.T) {
 	}, indexes)
 }
 
-func TestTaskResourcesOwnerAndAdminOnly(t *testing.T) {
+func TestTaskResourcesIndependentSharing(t *testing.T) {
 	api, admin, ctx := setupAPITest(t, nil)
 	owner := db.RequireMockUser(t, api.m.db)
 	other := db.RequireMockUser(t, api.m.db)
-	_, trial := createTestTrial(t, api, owner)
+	lockJobPrivacyPolicy(t)
+	tr, trial := createTestTrial(t, api, owner)
+	exp, err := db.ExperimentByID(ctx, tr.ExperimentID)
+	require.NoError(t, err)
 	prom := newFakeXIDPrometheus(t, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
 	api.m.config.Integrations.TaskResources = gpuReadingsConfig(prom.URL)
 	id := string(trial.TaskID)
@@ -378,22 +383,91 @@ func TestTaskResourcesOwnerAndAdminOnly(t *testing.T) {
 	for _, viewer := range []model.User{owner, admin} {
 		require.NoError(t, deps.authorize(ctx, viewer, id))
 	}
-	// Reading a shared trial does not grant access to its measurements.
+	// The default matches Logs, then the two audiences can diverge.
+	require.NoError(t, deps.authorize(ctx, other, id))
+	ownerCtx := ntscUserCtx(t, owner)
+	set := func(logs, resources bool) {
+		t.Helper()
+		resp, err := api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
+			JobId: string(exp.JobID), Logs: &jobv1.JobAudience{AllUsers: logs},
+			Resources: &jobv1.JobAudience{AllUsers: resources},
+		})
+		require.NoError(t, err)
+		require.Equal(t, logs, resp.Sharing.Logs.AllUsers)
+		require.Equal(t, resources, resp.Sharing.Resources.AllUsers)
+	}
+	set(true, false)
+	require.NoError(t, deps.authorize(ctx, owner, id))
+	require.NoError(t, deps.authorize(ctx, admin, id))
 	otherCtx := ntscUserCtx(t, other)
-	_, _, err := api.canDoActionsOnTaskForUser(otherCtx, trial.TaskID, other,
+	_, _, err = api.canDoActionsOnTaskForUser(otherCtx, trial.TaskID, other,
 		expauth.AuthZProvider.Get().CanGetExperimentArtifacts)
 	require.NoError(t, err)
 	_, err = api.GetTaskResources(otherCtx, &apiv1.GetTaskResourcesRequest{TaskId: id})
 	require.Equal(t, codes.NotFound, status.Code(err))
-	for _, handler := range []echo.HandlerFunc{api.m.getTaskResources, api.m.getTaskResourceAllocations} {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		c := &detcontext.DetContext{Context: echo.New().NewContext(req, httptest.NewRecorder())}
-		c.SetUser(other)
-		c.SetParamNames("task_id")
-		c.SetParamValues(id)
-		var he *echo.HTTPError
-		require.ErrorAs(t, handler(c), &he)
-		require.Equal(t, http.StatusNotFound, he.Code)
+	checkWebError := func(t *testing.T, want int) {
+		t.Helper()
+		for _, handler := range []echo.HandlerFunc{api.m.getTaskResources, api.m.getTaskResourceAllocations} {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			c := &detcontext.DetContext{Context: echo.New().NewContext(req, httptest.NewRecorder())}
+			c.SetUser(other)
+			c.SetParamNames("task_id")
+			c.SetParamValues(id)
+			var he *echo.HTTPError
+			require.ErrorAs(t, handler(c), &he)
+			require.Equal(t, want, he.Code)
+			require.NotContains(t, he.Error(), "policy read failed")
+		}
 	}
+	checkWebError(t, http.StatusNotFound)
 	require.Empty(t, prom.got())
+
+	set(false, true)
+	now := time.Now().Unix()
+	req := &apiv1.GetTaskResourcesRequest{
+		TaskId: id, Start: ptrs.Ptr(now - 60), End: &now, Step: ptrs.Ptr(int64(15)),
+	}
+	t.Run("policy unavailable", func(t *testing.T) {
+		defer jobprivacy.FailPolicyReadsForTests(fmt.Errorf("policy read failed"))()
+		_, err := api.GetTaskResources(otherCtx, req)
+		require.Equal(t, codes.Unavailable, status.Code(err))
+		require.NotContains(t, err.Error(), "policy read failed")
+		checkWebError(t, http.StatusServiceUnavailable)
+		require.Empty(t, prom.got())
+	})
+	_, err = api.GetTaskResources(otherCtx, req)
+	require.NoError(t, err)
+	require.NotEmpty(t, prom.got())
+	_, err = api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
+		JobId: string(exp.JobID), Title: &jobv1.JobAudience{},
+	})
+	require.NoError(t, err)
+	_, err = api.GetTaskResources(otherCtx, req)
+	require.Equal(t, codes.NotFound, status.Code(err))
+	_, err = api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
+		JobId: string(exp.JobID), Title: &jobv1.JobAudience{AllUsers: true},
+	})
+	require.NoError(t, err)
+	require.NoError(t, deps.authorize(ctx, other, id))
+	privacy, err := api.PatchMyJobPrivacy(ownerCtx, &apiv1.PatchMyJobPrivacyRequest{
+		ShareResources: ptrs.Ptr(false), NewJobResources: &jobv1.JobAudience{},
+	})
+	require.NoError(t, err)
+	require.True(t, privacy.Privacy.ShareLogs)
+	require.False(t, privacy.Privacy.ShareResources)
+	require.NotNil(t, privacy.Privacy.NewJobResources)
+	require.Error(t, deps.authorize(ctx, other, id))
+	privacy, err = api.PatchMyJobPrivacy(ownerCtx, &apiv1.PatchMyJobPrivacyRequest{
+		ShareResources: ptrs.Ptr(true), ResetNewJobResources: true,
+	})
+	require.NoError(t, err)
+	require.Nil(t, privacy.Privacy.NewJobResources)
+	require.NoError(t, deps.authorize(ctx, other, id))
+	setJobPrivacyRule(t, "resources", false)
+	require.Error(t, deps.authorize(ctx, other, id))
+	_, err = api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
+		JobId: string(exp.JobID), Resources: &jobv1.JobAudience{AllUsers: true},
+	})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	require.NoError(t, deps.authorize(ctx, owner, id))
 }

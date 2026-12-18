@@ -76,7 +76,13 @@ describe('ExperimentDetailsHeader', () => {
   });
 
   it('offers Sharing when the master lets the user manage it', async () => {
-    const capabilities = { manageSharing: true, viewConfig: true, viewLogs: true, viewTitle: true };
+    const capabilities = {
+      manageSharing: true,
+      viewConfig: true,
+      viewLogs: true,
+      viewResources: true,
+      viewTitle: true,
+    };
     const { unmount } = setup({ ...QUEUED, capabilities });
     await userEvent.click(screen.getByRole('button', { name: 'Action menu' }));
     expect(await screen.findByRole('menuitem', { name: 'Sharing' })).toBeInTheDocument();
@@ -94,6 +100,7 @@ describe('ExperimentDetailsHeader', () => {
       manageSharing: false,
       viewConfig: true,
       viewLogs: true,
+      viewResources: true,
       viewTitle: true,
     };
     const { unmount } = setup({ ...QUEUED, capabilities });

@@ -118,12 +118,15 @@ func (a *apiServer) PatchMyJobPrivacy(
 		return nil, err
 	}
 	u, err := jobprivacy.PatchUserPrivacy(ctx, curUser.ID, jobprivacy.UserPrivacyPatch{
-		ShareTitles:       req.ShareTitles,
-		ShareLogs:         req.ShareLogs,
-		NewJobTitles:      audienceChoice(req.NewJobTitles),
-		NewJobLogs:        audienceChoice(req.NewJobLogs),
-		ResetNewJobTitles: req.ResetNewJobTitles,
-		ResetNewJobLogs:   req.ResetNewJobLogs,
+		ShareTitles:          req.ShareTitles,
+		ShareLogs:            req.ShareLogs,
+		ShareResources:       req.ShareResources,
+		NewJobTitles:         audienceChoice(req.NewJobTitles),
+		NewJobLogs:           audienceChoice(req.NewJobLogs),
+		NewJobResources:      audienceChoice(req.NewJobResources),
+		ResetNewJobTitles:    req.ResetNewJobTitles,
+		ResetNewJobLogs:      req.ResetNewJobLogs,
+		ResetNewJobResources: req.ResetNewJobResources,
 	})
 	if err != nil {
 		return nil, err
@@ -160,9 +163,10 @@ func (a *apiServer) PatchJobSharing(
 		return nil, err
 	}
 	s, err := jobprivacy.PatchSharing(ctx, v, model.JobID(req.JobId), jobprivacy.SharingPatch{
-		Title:  audienceChoice(req.Title),
-		Logs:   audienceChoice(req.Logs),
-		Config: audienceChoice(req.Config),
+		Title:     audienceChoice(req.Title),
+		Logs:      audienceChoice(req.Logs),
+		Resources: audienceChoice(req.Resources),
+		Config:    audienceChoice(req.Config),
 	})
 	if err != nil {
 		return nil, err

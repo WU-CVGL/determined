@@ -235,7 +235,13 @@ describe('Experiment Details Page', () => {
     const shown = RESPONSES.singleTrial.getExperimentsDetails;
     const hidden = {
       ...shown,
-      capabilities: { manageSharing: false, viewConfig: false, viewLogs: true, viewTitle: false },
+      capabilities: {
+        manageSharing: false,
+        viewConfig: false,
+        viewLogs: true,
+        viewResources: true,
+        viewTitle: false,
+      },
       config: undefined,
       configRaw: undefined,
       description: '',
@@ -304,7 +310,13 @@ describe('Experiment Details Page', () => {
     const shown = RESPONSES.multiTrial.getExperimentsDetails;
     const hidden = {
       ...shown,
-      capabilities: { manageSharing: false, viewConfig: true, viewLogs: true, viewTitle: false },
+      capabilities: {
+        manageSharing: false,
+        viewConfig: true,
+        viewLogs: true,
+        viewResources: true,
+        viewTitle: false,
+      },
       description: '',
       labels: [],
       name: '',
@@ -344,7 +356,13 @@ describe('Experiment Details Page', () => {
       const contextMenu = () => fireEvent.contextMenu(screen.getByText('Trial 3581'));
       const configHidden = {
         ...shown,
-        capabilities: { manageSharing: false, viewConfig: false, viewLogs: true, viewTitle: true },
+        capabilities: {
+          manageSharing: false,
+          viewConfig: false,
+          viewLogs: true,
+          viewResources: true,
+          viewTitle: true,
+        },
         config: undefined,
         configRaw: undefined,
       } as unknown as typeof shown;

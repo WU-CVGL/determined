@@ -41,6 +41,7 @@ describe('experiment list Name column', () => {
           manageSharing: false,
           viewConfig: false,
           viewLogs: false,
+          viewResources: false,
           viewTitle: false,
         },
         name: undefined,

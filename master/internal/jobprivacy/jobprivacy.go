@@ -1,10 +1,9 @@
-// Package jobprivacy decides who may read a job's title, logs and config.
+// Package jobprivacy decides who may read a job's title, logs, resources and config.
 //
-// A job's title (name, description, labels and notes), logs and config are readable by its owner
+// A job's title (name, description, labels and notes), logs, resources and config are readable by its owner
 // and by admins. Another user reads a kind when the cluster policy allows sharing it, the owner's
-// switch for it is on (titles and logs; there is no switch for configs) and the job's audience
-// for it includes all authenticated users. Logs and config also need the title, because system
-// log lines and the config carry the job's name. A job's existence, type, owner, workspace,
+// switch for it is on (except config) and its audience includes all authenticated users.
+// Logs, resources and config also need a visible title. A job's existence, type, owner, workspace,
 // project, pool, slots, queue position and state are never hidden.
 //
 // The rule is applied on top of the existing basic or RBAC check, which always runs first: it only
@@ -41,10 +40,12 @@ const (
 	Logs
 	// Config is the job's config.
 	Config
+	// Resources covers task measurements and the Resources allocation list.
+	Resources
 )
 
 // Kinds are all kinds, in the order the API lists them.
-var Kinds = []Kind{Title, Logs, Config}
+var Kinds = []Kind{Title, Logs, Config, Resources}
 
 // AudienceAuthenticated is the audience element for all authenticated users.
 const AudienceAuthenticated = "authenticated"
@@ -56,6 +57,8 @@ func (k Kind) String() string {
 		return "title"
 	case Logs:
 		return "logs"
+	case Resources:
+		return "resources"
 	case Config:
 		return "config"
 	default:
@@ -70,6 +73,8 @@ func (k Kind) Proto() jobv1.JobContentKind {
 		return jobv1.JobContentKind_JOB_CONTENT_KIND_TITLE
 	case Logs:
 		return jobv1.JobContentKind_JOB_CONTENT_KIND_LOGS
+	case Resources:
+		return jobv1.JobContentKind_JOB_CONTENT_KIND_RESOURCES
 	case Config:
 		return jobv1.JobContentKind_JOB_CONTENT_KIND_CONFIG
 	default:
@@ -84,6 +89,8 @@ func KindFromProto(k jobv1.JobContentKind) (Kind, bool) {
 		return Title, true
 	case jobv1.JobContentKind_JOB_CONTENT_KIND_LOGS:
 		return Logs, true
+	case jobv1.JobContentKind_JOB_CONTENT_KIND_RESOURCES:
+		return Resources, true
 	case jobv1.JobContentKind_JOB_CONTENT_KIND_CONFIG:
 		return Config, true
 	default:
@@ -113,6 +120,7 @@ func NewViewer(ctx context.Context, u model.User) (Viewer, error) {
 type Caps struct {
 	ViewTitle     bool
 	ViewLogs      bool
+	ViewResources bool
 	ViewConfig    bool
 	ManageSharing bool
 }
@@ -124,6 +132,8 @@ func (c Caps) Allows(k Kind) bool {
 		return c.ViewTitle
 	case Logs:
 		return c.ViewLogs
+	case Resources:
+		return c.ViewResources
 	case Config:
 		return c.ViewConfig
 	default:
@@ -136,19 +146,22 @@ func (c Caps) Proto() *jobv1.JobCapabilities {
 	return &jobv1.JobCapabilities{
 		ViewTitle:     c.ViewTitle,
 		ViewLogs:      c.ViewLogs,
+		ViewResources: c.ViewResources,
 		ViewConfig:    c.ViewConfig,
 		ManageSharing: c.ManageSharing,
 	}
 }
 
 // AllCaps are the capabilities of an admin and of a job's owner.
-var AllCaps = Caps{ViewTitle: true, ViewLogs: true, ViewConfig: true, ManageSharing: true}
+var AllCaps = Caps{ViewTitle: true, ViewLogs: true, ViewConfig: true, ViewResources: true, ManageSharing: true}
 
 // deniedError is the refusal of a kind that is not shared with the viewer. It carries no name.
 func deniedError(k Kind) error {
 	switch k {
 	case Logs:
 		return status.Error(codes.PermissionDenied, "logs not shared")
+	case Resources:
+		return status.Error(codes.PermissionDenied, "resources not shared")
 	case Config:
 		return status.Error(codes.PermissionDenied, "config not shared")
 	default:

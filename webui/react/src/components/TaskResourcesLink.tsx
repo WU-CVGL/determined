@@ -4,21 +4,24 @@ import { Link } from 'react-router-dom';
 import GrafanaTaskResourcesLink from 'components/GrafanaTaskResourcesLink';
 import useGrafanaTaskResources from 'hooks/useGrafanaTaskResources';
 import useTaskResourcesEnabled from 'hooks/useTaskResourcesEnabled';
+import { JobCapabilities } from 'types';
 import {
   buildGrafanaTaskResourcesUrl,
   GrafanaTaskResourcesTarget,
 } from 'utils/grafanaTaskResources';
+import { resourcesHidden } from 'utils/jobPrivacy';
 
 interface Props {
+  capabilities?: JobCapabilities;
   className?: string;
   nativeUrl: string;
   target: GrafanaTaskResourcesTarget;
 }
 
-const TaskResourcesLink: React.FC<Props> = ({ className, nativeUrl, target }) => {
+const TaskResourcesLink: React.FC<Props> = ({ capabilities, className, nativeUrl, target }) => {
   const enabled = useTaskResourcesEnabled();
   const grafana = useGrafanaTaskResources();
-  if (enabled === undefined) return null;
+  if (enabled === undefined || (enabled && resourcesHidden(capabilities))) return null;
   if (enabled)
     return (
       <Link className={className} to={nativeUrl}>

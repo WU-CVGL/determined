@@ -24,7 +24,8 @@ const settingsApi = vi.hoisted(() => ({
 
 vi.mock('services/api', () => ({
   getJobPrivacyPolicy: () => Promise.resolve([]),
-  getMyJobPrivacy: () => Promise.resolve({ shareLogs: true, shareTitles: true }),
+  getMyJobPrivacy: () =>
+    Promise.resolve({ shareLogs: true, shareResources: true, shareTitles: true }),
   getUsers: () =>
     Promise.resolve({
       users: [

@@ -6,9 +6,10 @@
 
 The **Resources** tab shows task CPU, memory, assigned GPU metrics, and allocation
 lifetimes inside the Determined WebUI. Trial details include the tab; task logs link to a
-dedicated resource page. The Resources endpoints restrict measurements and their allocation
-list to the task owner and cluster administrators with task read access. Sharing a job's title,
-logs or configuration does not grant access to these endpoints.
+dedicated resource page. Use **Sharing** in the job menu to set **Resources** to **Everyone**
+or **Owner only**. Sharing requires a visible title, task read access and permission from the
+cluster policy and the owner's **Job Privacy** settings. These rules apply to measurements
+and the allocation list on the Resources page. See :doc:`/maintenance/job-privacy`.
 
 The ordinary ``GetTask`` and ``GetAllocation`` APIs retain their existing permissions. Readers of
 a shared task can still see scheduling records, including allocation IDs, states, slots and

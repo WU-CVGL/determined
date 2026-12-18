@@ -19,6 +19,7 @@ const allowAll: V1JobPrivacyRule[] = [
   { kind: V1JobContentKind.TITLE, newJobAudience: { allUsers: true }, sharingAllowed: true },
   { kind: V1JobContentKind.LOGS, newJobAudience: { allUsers: true }, sharingAllowed: true },
   { kind: V1JobContentKind.CONFIG, newJobAudience: { allUsers: true }, sharingAllowed: true },
+  { kind: V1JobContentKind.RESOURCES, newJobAudience: { allUsers: true }, sharingAllowed: true },
 ];
 
 const settings = (
@@ -48,9 +49,11 @@ const setup = async (onSaved?: () => void) => {
   await screen.findByTestId('job-sharing-title');
 };
 
-const row = (field: 'title' | 'logs' | 'config') => screen.getByTestId(`job-sharing-${field}`);
-const picker = (field: 'title' | 'logs' | 'config') => within(row(field)).getByRole('combobox');
-const shown = (field: 'title' | 'logs' | 'config') =>
+const row = (field: 'title' | 'logs' | 'config' | 'resources') =>
+  screen.getByTestId(`job-sharing-${field}`);
+const picker = (field: 'title' | 'logs' | 'config' | 'resources') =>
+  within(row(field)).getByRole('combobox');
+const shown = (field: 'title' | 'logs' | 'config' | 'resources') =>
   row(field).querySelector('.ant-select-selection-item')?.textContent;
 
 /** The option of the open dropdown with this text. */
@@ -62,7 +65,7 @@ const openOption = async (text: string): Promise<HTMLElement> => {
   return options[options.length - 1].closest('.ant-select-item-option') as HTMLElement;
 };
 
-const choose = async (field: 'title' | 'logs' | 'config', text: string) => {
+const choose = async (field: 'title' | 'logs' | 'config' | 'resources', text: string) => {
   await user.click(picker(field));
   await user.click(await openOption(text));
 };
@@ -121,8 +124,23 @@ describe('JobSharingModal', () => {
     await choose('title', 'Owner only');
     expect(picker('logs')).toBeDisabled();
     expect(picker('config')).toBeDisabled();
+    expect(picker('resources')).toBeDisabled();
     // Their choices are kept.
     expect(shown('logs')).toBe('Everyone');
+  });
+
+  it('changes Resources independently of Logs', async () => {
+    vi.mocked(getJobSharing).mockResolvedValue(settings({ logs: { allUsers: false } }));
+    await setup();
+    expect(shown('resources')).toBe('Everyone');
+    expect(shown('logs')).toBe('Owner only');
+    await choose('resources', 'Owner only');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchJobSharing).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(patchJobSharing).mock.calls[0][0]).toEqual({
+      jobId: 'job-1',
+      resources: { allUsers: false },
+    });
   });
 
   it('sends only the changed kinds and calls back after the save', async () => {

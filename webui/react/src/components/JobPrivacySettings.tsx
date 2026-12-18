@@ -27,8 +27,8 @@ const newJobChoice = (allUsers?: boolean): NewJobChoice =>
 /** The change of a new-job default: "Default" goes back to the cluster's. */
 const newJobPatch = (
   choice: NewJobChoice,
-  audienceField: 'newJobTitles' | 'newJobLogs',
-  resetField: 'resetNewJobTitles' | 'resetNewJobLogs',
+  audienceField: 'newJobTitles' | 'newJobLogs' | 'newJobResources',
+  resetField: 'resetNewJobTitles' | 'resetNewJobLogs' | 'resetNewJobResources',
 ): V1PatchMyJobPrivacyRequest =>
   choice === DEFAULT
     ? { [resetField]: true }
@@ -152,6 +152,21 @@ const JobPrivacySettings: React.FC = () => {
         onNewJobsChange={(choice) => save(newJobPatch(choice, 'newJobLogs', 'resetNewJobLogs'))}
         onShareChange={(share) => save({ shareLogs: share })}
       />
+      {privacy.shareResources !== undefined && (
+        <KindSettings
+          allowed={sharingAllowed(rules, V1JobContentKind.RESOURCES)}
+          disabled={isSaving}
+          newJobLabel="New job resource charts"
+          newJobs={newJobChoice(audienceAllUsers(privacy.newJobResources))}
+          share={privacy.shareResources}
+          switchLabel="Share resource charts"
+          testId="job-privacy-resources"
+          onNewJobsChange={(choice) =>
+            save(newJobPatch(choice, 'newJobResources', 'resetNewJobResources'))
+          }
+          onShareChange={(share) => save({ shareResources: share })}
+        />
+      )}
       {saveError && <Alert message={saveError} type="error" />}
     </div>
   );

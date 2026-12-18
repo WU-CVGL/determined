@@ -7,6 +7,7 @@ import pytest
 import responses
 
 from determined.cli import cli, render
+from determined.common.api import bindings
 from tests.cli import util
 from tests.fixtures import api_responses
 
@@ -42,6 +43,17 @@ STREAM_LOGS_REVOKED = {
         "httpStatus": "Forbidden",
     }
 }
+
+
+def test_resource_fields_distinguish_omitted_from_false() -> None:
+    privacy = {"shareTitles": True, "shareLogs": True}
+    assert bindings.v1JobCapabilities.from_json(HIDDEN).viewResources is None
+    assert bindings.v1UserJobPrivacy.from_json(privacy).shareResources is None
+
+    caps = bindings.v1JobCapabilities.from_json(dict(HIDDEN, viewResources=False))
+    prefs = bindings.v1UserJobPrivacy.from_json(dict(privacy, shareResources=False))
+    assert caps.to_json()["viewResources"] is False
+    assert prefs.to_json()["shareResources"] is False
 
 
 def log_line(n: int) -> Dict[str, Any]:
