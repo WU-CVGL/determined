@@ -155,6 +155,28 @@ func TaskJobs(
 	return jobs, nil
 }
 
+// RequireTaskOwner checks ownership independently of the sharing preferences for
+// titles, logs and config. TaskJobs also resolves unmanaged trials and legacy commands.
+func RequireTaskOwner(ctx context.Context, userID model.UserID, taskID model.TaskID) error {
+	tasks, err := TaskJobs(ctx, nil, []model.TaskID{taskID})
+	if err != nil {
+		return err
+	}
+	task := tasks[taskID]
+	owned := task.LegacyOwnerID != nil && *task.LegacyOwnerID == userID
+	if task.JobID != nil {
+		owned, err = db.Bun().NewSelect().Table("jobs").
+			Where("job_id = ? AND owner_id = ?", *task.JobID, userID).Exists(ctx)
+		if err != nil {
+			return readError(err)
+		}
+	}
+	if !owned {
+		return status.Error(codes.PermissionDenied, "task owner required")
+	}
+	return nil
+}
+
 // ForTaskJobs returns the viewer's capabilities on each resolved task (TaskJobs). A task whose
 // TaskJob is empty is hidden from non-admins.
 func ForTaskJobs(

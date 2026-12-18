@@ -310,6 +310,15 @@ func TestForTasks(t *testing.T) {
 	unknown := model.NewTaskID()
 
 	ids := []model.TaskID{withJob, legacy, orphan, trialOrphan, unknown}
+	for _, id := range ids {
+		require.Equal(t, codes.PermissionDenied, status.Code(RequireTaskOwner(ctx, other.ID, id)))
+		if id == withJob || id == legacy {
+			require.NoError(t, RequireTaskOwner(ctx, owner.ID, id))
+		} else {
+			require.Equal(t, codes.PermissionDenied, status.Code(RequireTaskOwner(ctx, owner.ID, id)))
+		}
+	}
+
 	caps, err := ForTasks(ctx, Viewer{ID: other.ID}, ids)
 	require.NoError(t, err)
 	require.Equal(t, map[model.TaskID]Caps{

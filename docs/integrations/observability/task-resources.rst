@@ -6,7 +6,9 @@
 
 The **Resources** tab shows task CPU, memory, assigned GPU metrics, and allocation
 lifetimes inside the Determined WebUI. Trial details include the tab; task logs link to a
-dedicated resource page. The page uses the existing Determined login and task permissions.
+dedicated resource page. Only the task owner and cluster administrators with the
+usual task read permissions can view measurements and allocation history. Sharing job titles,
+logs or configuration does not share these data.
 
 Choose **View Resources** from a task row's action menu, an experiment's action menu, or a
 supported job's action menu under **Cluster > Resource Pool > Active Tasks**. Task entries open
@@ -114,10 +116,11 @@ REST API
 ========
 
 MCP servers and agents can query the same metrics after submitting a task. The endpoints use
-the existing Determined login token and task read permissions:
+the existing Determined login token:
 
 -  ``GET /api/v1/task-resources/capability`` reports whether the integration is enabled.
--  ``GET /api/v1/tasks/{task_id}/resources`` returns metrics for one task.
+-  ``GET /api/v1/tasks/{task_id}/resources`` returns metrics for one task under the
+   same permissions as the WebUI. Missing and unauthorized tasks both return HTTP 404.
 
 Set ``DET_MASTER`` to the master origin, ``DET_TOKEN`` to a login token, and ``TASK_ID`` to the
 submitted task's ID. Query the last hour with:

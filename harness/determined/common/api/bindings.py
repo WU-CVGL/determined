@@ -7800,56 +7800,30 @@ class v1GpuLinkLevel(DetEnum):
     SYS = "GPU_LINK_LEVEL_SYS"
 
 class v1GpuMemory(Printable):
-    """GpuMemory holds a GPU's latest memory readings. A reading without a sample
-    is null.
-    """
-    free: "typing.Optional[v1GpuMemoryReading]" = None
-    reserved: "typing.Optional[v1GpuMemoryReading]" = None
+    """GpuMemory reports capacity. Use GetTaskResources for usage."""
     total: "typing.Optional[v1GpuMemoryReading]" = None
-    used: "typing.Optional[v1GpuMemoryReading]" = None
 
     def __init__(
         self,
         *,
-        free: "typing.Union[v1GpuMemoryReading, None, Unset]" = _unset,
-        reserved: "typing.Union[v1GpuMemoryReading, None, Unset]" = _unset,
         total: "typing.Union[v1GpuMemoryReading, None, Unset]" = _unset,
-        used: "typing.Union[v1GpuMemoryReading, None, Unset]" = _unset,
     ):
-        if not isinstance(free, Unset):
-            self.free = free
-        if not isinstance(reserved, Unset):
-            self.reserved = reserved
         if not isinstance(total, Unset):
             self.total = total
-        if not isinstance(used, Unset):
-            self.used = used
 
     @classmethod
     def from_json(cls, obj: Json) -> "v1GpuMemory":
         kwargs: "typing.Dict[str, typing.Any]" = {
         }
-        if "free" in obj:
-            kwargs["free"] = v1GpuMemoryReading.from_json(obj["free"]) if obj["free"] is not None else None
-        if "reserved" in obj:
-            kwargs["reserved"] = v1GpuMemoryReading.from_json(obj["reserved"]) if obj["reserved"] is not None else None
         if "total" in obj:
             kwargs["total"] = v1GpuMemoryReading.from_json(obj["total"]) if obj["total"] is not None else None
-        if "used" in obj:
-            kwargs["used"] = v1GpuMemoryReading.from_json(obj["used"]) if obj["used"] is not None else None
         return cls(**kwargs)
 
     def to_json(self, omit_unset: bool = False) -> typing.Dict[str, typing.Any]:
         out: "typing.Dict[str, typing.Any]" = {
         }
-        if not omit_unset or "free" in vars(self):
-            out["free"] = None if self.free is None else self.free.to_json(omit_unset)
-        if not omit_unset or "reserved" in vars(self):
-            out["reserved"] = None if self.reserved is None else self.reserved.to_json(omit_unset)
         if not omit_unset or "total" in vars(self):
             out["total"] = None if self.total is None else self.total.to_json(omit_unset)
-        if not omit_unset or "used" in vars(self):
-            out["used"] = None if self.used is None else self.used.to_json(omit_unset)
         return out
 
 class v1GpuMemoryReading(Printable):
@@ -7935,56 +7909,38 @@ class v1GpuP2pStatus(DetEnum):
     NOT_SUPPORTED = "GPU_P2P_STATUS_NOT_SUPPORTED"
 
 class v1GpuPower(Printable):
-    """GpuPower holds a GPU's latest power readings. A reading without a sample is
-    null.
-    """
-    defaultLimit: "typing.Optional[v1GpuPowerReading]" = None
-    draw: "typing.Optional[v1GpuPowerReading]" = None
-    enforcedLimit: "typing.Optional[v1GpuPowerReading]" = None
+    """GpuPower reports the configured and maximum supported power limits."""
     limit: "typing.Optional[v1GpuPowerReading]" = None
+    maxLimit: "typing.Optional[v1GpuPowerReading]" = None
 
     def __init__(
         self,
         *,
-        defaultLimit: "typing.Union[v1GpuPowerReading, None, Unset]" = _unset,
-        draw: "typing.Union[v1GpuPowerReading, None, Unset]" = _unset,
-        enforcedLimit: "typing.Union[v1GpuPowerReading, None, Unset]" = _unset,
         limit: "typing.Union[v1GpuPowerReading, None, Unset]" = _unset,
+        maxLimit: "typing.Union[v1GpuPowerReading, None, Unset]" = _unset,
     ):
-        if not isinstance(defaultLimit, Unset):
-            self.defaultLimit = defaultLimit
-        if not isinstance(draw, Unset):
-            self.draw = draw
-        if not isinstance(enforcedLimit, Unset):
-            self.enforcedLimit = enforcedLimit
         if not isinstance(limit, Unset):
             self.limit = limit
+        if not isinstance(maxLimit, Unset):
+            self.maxLimit = maxLimit
 
     @classmethod
     def from_json(cls, obj: Json) -> "v1GpuPower":
         kwargs: "typing.Dict[str, typing.Any]" = {
         }
-        if "defaultLimit" in obj:
-            kwargs["defaultLimit"] = v1GpuPowerReading.from_json(obj["defaultLimit"]) if obj["defaultLimit"] is not None else None
-        if "draw" in obj:
-            kwargs["draw"] = v1GpuPowerReading.from_json(obj["draw"]) if obj["draw"] is not None else None
-        if "enforcedLimit" in obj:
-            kwargs["enforcedLimit"] = v1GpuPowerReading.from_json(obj["enforcedLimit"]) if obj["enforcedLimit"] is not None else None
         if "limit" in obj:
             kwargs["limit"] = v1GpuPowerReading.from_json(obj["limit"]) if obj["limit"] is not None else None
+        if "maxLimit" in obj:
+            kwargs["maxLimit"] = v1GpuPowerReading.from_json(obj["maxLimit"]) if obj["maxLimit"] is not None else None
         return cls(**kwargs)
 
     def to_json(self, omit_unset: bool = False) -> typing.Dict[str, typing.Any]:
         out: "typing.Dict[str, typing.Any]" = {
         }
-        if not omit_unset or "defaultLimit" in vars(self):
-            out["defaultLimit"] = None if self.defaultLimit is None else self.defaultLimit.to_json(omit_unset)
-        if not omit_unset or "draw" in vars(self):
-            out["draw"] = None if self.draw is None else self.draw.to_json(omit_unset)
-        if not omit_unset or "enforcedLimit" in vars(self):
-            out["enforcedLimit"] = None if self.enforcedLimit is None else self.enforcedLimit.to_json(omit_unset)
         if not omit_unset or "limit" in vars(self):
             out["limit"] = None if self.limit is None else self.limit.to_json(omit_unset)
+        if not omit_unset or "maxLimit" in vars(self):
+            out["maxLimit"] = None if self.maxLimit is None else self.maxLimit.to_json(omit_unset)
         return out
 
 class v1GpuPowerReading(Printable):
@@ -20134,11 +20090,11 @@ def get_GetAgents(
 
     - excludeContainers: exclude containers.
     - excludeSlots: exclude slots.
-    - includeGpuMemory: Read each GPU's memory from the cluster's DCGM-Exporter in the Prometheus
+    - includeGpuMemory: Read each GPU's total memory from DCGM-Exporter in the Prometheus
 of integrations.task_resources into gpu_topology.gpus[].memory. It needs
 the permission to view agent details, and it cannot be combined with
 exclude_slots. A failed query fails the request.
-    - includeGpuPower: Read each GPU's power draw and limits into gpu_topology.gpus[].power, from
+    - includeGpuPower: Read configured and maximum limits into gpu_topology.gpus[].power, from
 the same source and under the same conditions as include_gpu_memory. With
 both, the master sends one query.
     - limit: Limit the number of agents. A value of 0 denotes no limit.

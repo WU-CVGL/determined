@@ -5746,13 +5746,13 @@ export interface V1GpuInfo {
      */
     recentXids?: Array<V1GpuXid>;
     /**
-     * The GPU's memory as Prometheus last scraped it from the cluster's DCGM-Exporter. Only GetAgents with include_gpu_memory sets it.
+     * Total GPU memory. Only GetAgents with include_gpu_memory sets it.
      * @type {V1GpuMemory}
      * @memberof V1GpuInfo
      */
     memory?: V1GpuMemory;
     /**
-     * The GPU's power draw and limits as Prometheus last scraped them from the cluster's DCGM-Exporter. Only GetAgents with include_gpu_power sets it.
+     * GPU power limits. Only GetAgents with include_gpu_power sets it.
      * @type {V1GpuPower}
      * @memberof V1GpuInfo
      */
@@ -5835,7 +5835,7 @@ export const V1GpuLinkLevel = {
 } as const
 export type V1GpuLinkLevel = ValueOf<typeof V1GpuLinkLevel>
 /**
- * GpuMemory holds a GPU's latest memory readings. A reading without a sample is null.
+ * GpuMemory reports capacity. Use GetTaskResources for usage.
  * @export
  * @interface V1GpuMemory
  */
@@ -5846,24 +5846,6 @@ export interface V1GpuMemory {
      * @memberof V1GpuMemory
      */
     total?: V1GpuMemoryReading;
-    /**
-     * The memory in use (DCGM_FI_DEV_FB_USED).
-     * @type {V1GpuMemoryReading}
-     * @memberof V1GpuMemory
-     */
-    used?: V1GpuMemoryReading;
-    /**
-     * The memory free (DCGM_FI_DEV_FB_FREE).
-     * @type {V1GpuMemoryReading}
-     * @memberof V1GpuMemory
-     */
-    free?: V1GpuMemoryReading;
-    /**
-     * The memory the device reserves (DCGM_FI_DEV_FB_RESERVED).
-     * @type {V1GpuMemoryReading}
-     * @memberof V1GpuMemory
-     */
-    reserved?: V1GpuMemoryReading;
 }
 /**
  * GpuMemoryReading is one memory sample of a GPU.
@@ -5930,17 +5912,11 @@ export const V1GpuP2pStatus = {
 } as const
 export type V1GpuP2pStatus = ValueOf<typeof V1GpuP2pStatus>
 /**
- * GpuPower holds a GPU's latest power readings. A reading without a sample is null.
+ * GpuPower reports the configured and maximum supported power limits.
  * @export
  * @interface V1GpuPower
  */
 export interface V1GpuPower {
-    /**
-     * The power draw (DCGM_FI_DEV_POWER_USAGE).
-     * @type {V1GpuPowerReading}
-     * @memberof V1GpuPower
-     */
-    draw?: V1GpuPowerReading;
     /**
      * The configured power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT).
      * @type {V1GpuPowerReading}
@@ -5948,17 +5924,11 @@ export interface V1GpuPower {
      */
     limit?: V1GpuPowerReading;
     /**
-     * The default power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT_DEF).
+     * The maximum supported limit (DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS). Absent when the device or exporter does not report it.
      * @type {V1GpuPowerReading}
      * @memberof V1GpuPower
      */
-    defaultLimit?: V1GpuPowerReading;
-    /**
-     * The enforced power limit, after every constraint (DCGM_FI_DEV_ENFORCED_POWER_LIMIT).
-     * @type {V1GpuPowerReading}
-     * @memberof V1GpuPower
-     */
-    enforcedLimit?: V1GpuPowerReading;
+    maxLimit?: V1GpuPowerReading;
 }
 /**
  * GpuPowerReading is one power sample of a GPU.
@@ -15116,8 +15086,8 @@ export const ClusterApiFetchParamCreator = function (configuration?: Configurati
          * @param {number} [limit] Limit the number of agents. A value of 0 denotes no limit.
          * @param {boolean} [excludeSlots] exclude slots.
          * @param {boolean} [excludeContainers] exclude containers.
-         * @param {boolean} [includeGpuMemory] Read each GPU's memory from the cluster's DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
-         * @param {boolean} [includeGpuPower] Read each GPU's power draw and limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
+         * @param {boolean} [includeGpuMemory] Read each GPU's total memory from DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
+         * @param {boolean} [includeGpuPower] Read configured and maximum limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
@@ -15728,8 +15698,8 @@ export const ClusterApiFp = function (configuration?: Configuration) {
          * @param {number} [limit] Limit the number of agents. A value of 0 denotes no limit.
          * @param {boolean} [excludeSlots] exclude slots.
          * @param {boolean} [excludeContainers] exclude containers.
-         * @param {boolean} [includeGpuMemory] Read each GPU's memory from the cluster's DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
-         * @param {boolean} [includeGpuPower] Read each GPU's power draw and limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
+         * @param {boolean} [includeGpuMemory] Read each GPU's total memory from DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
+         * @param {boolean} [includeGpuPower] Read configured and maximum limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
@@ -16037,8 +16007,8 @@ export const ClusterApiFactory = function (configuration?: Configuration, fetch?
          * @param {number} [limit] Limit the number of agents. A value of 0 denotes no limit.
          * @param {boolean} [excludeSlots] exclude slots.
          * @param {boolean} [excludeContainers] exclude containers.
-         * @param {boolean} [includeGpuMemory] Read each GPU's memory from the cluster's DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
-         * @param {boolean} [includeGpuPower] Read each GPU's power draw and limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
+         * @param {boolean} [includeGpuMemory] Read each GPU's total memory from DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
+         * @param {boolean} [includeGpuPower] Read configured and maximum limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
          * @param {*} [options] Override http request option.
          * @throws {RequiredError}
          */
@@ -16251,8 +16221,8 @@ export class ClusterApi extends BaseAPI {
      * @param {number} [limit] Limit the number of agents. A value of 0 denotes no limit.
      * @param {boolean} [excludeSlots] exclude slots.
      * @param {boolean} [excludeContainers] exclude containers.
-     * @param {boolean} [includeGpuMemory] Read each GPU's memory from the cluster's DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
-     * @param {boolean} [includeGpuPower] Read each GPU's power draw and limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
+     * @param {boolean} [includeGpuMemory] Read each GPU's total memory from DCGM-Exporter in the Prometheus of integrations.task_resources into gpu_topology.gpus[].memory. It needs the permission to view agent details, and it cannot be combined with exclude_slots. A failed query fails the request.
+     * @param {boolean} [includeGpuPower] Read configured and maximum limits into gpu_topology.gpus[].power, from the same source and under the same conditions as include_gpu_memory. With both, the master sends one query.
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof ClusterApi

@@ -365,3 +365,35 @@ func TestTaskResourceGPUSets(t *testing.T) {
 		first + "/GPU-b": 0, first + "/GPU-a": 1, first + "/GPU-c": 0, second + "/GPU-a": 0,
 	}, indexes)
 }
+
+func TestTaskResourcesOwnerAndAdminOnly(t *testing.T) {
+	api, admin, ctx := setupAPITest(t, nil)
+	owner := db.RequireMockUser(t, api.m.db)
+	other := db.RequireMockUser(t, api.m.db)
+	_, trial := createTestTrial(t, api, owner)
+	prom := newFakeXIDPrometheus(t, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+	api.m.config.Integrations.TaskResources = gpuReadingsConfig(prom.URL)
+	id := string(trial.TaskID)
+	deps := api.m.taskResourceDependencies()
+	for _, viewer := range []model.User{owner, admin} {
+		require.NoError(t, deps.authorize(ctx, viewer, id))
+	}
+	// Reading a shared trial does not grant access to its measurements.
+	otherCtx := ntscUserCtx(t, other)
+	_, _, err := api.canDoActionsOnTaskForUser(otherCtx, trial.TaskID, other,
+		expauth.AuthZProvider.Get().CanGetExperimentArtifacts)
+	require.NoError(t, err)
+	_, err = api.GetTaskResources(otherCtx, &apiv1.GetTaskResourcesRequest{TaskId: id})
+	require.Equal(t, codes.NotFound, status.Code(err))
+	for _, handler := range []echo.HandlerFunc{api.m.getTaskResources, api.m.getTaskResourceAllocations} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		c := &detcontext.DetContext{Context: echo.New().NewContext(req, httptest.NewRecorder())}
+		c.SetUser(other)
+		c.SetParamNames("task_id")
+		c.SetParamValues(id)
+		var he *echo.HTTPError
+		require.ErrorAs(t, handler(c), &he)
+		require.Equal(t, http.StatusNotFound, he.Code)
+	}
+	require.Empty(t, prom.got())
+}

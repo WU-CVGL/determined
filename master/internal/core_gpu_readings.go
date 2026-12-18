@@ -39,13 +39,8 @@ func (f gpuReadingField) key() string { return f.group + "_" + f.name }
 
 var gpuReadingFields = []gpuReadingField{
 	{gpuMemoryGroup, "total", "DCGM_FI_DEV_FB_TOTAL"},
-	{gpuMemoryGroup, "used", "DCGM_FI_DEV_FB_USED"},
-	{gpuMemoryGroup, "free", "DCGM_FI_DEV_FB_FREE"},
-	{gpuMemoryGroup, "reserved", "DCGM_FI_DEV_FB_RESERVED"},
-	{gpuPowerGroup, "draw", "DCGM_FI_DEV_POWER_USAGE"},
 	{gpuPowerGroup, "limit", "DCGM_FI_DEV_POWER_MGMT_LIMIT"},
-	{gpuPowerGroup, "default_limit", "DCGM_FI_DEV_POWER_MGMT_LIMIT_DEF"},
-	{gpuPowerGroup, "enforced_limit", "DCGM_FI_DEV_ENFORCED_POWER_LIMIT"},
+	{gpuPowerGroup, "max_limit", "DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS"},
 }
 
 // gpuReadingGroups says which readings a request asks for.
@@ -193,12 +188,9 @@ func parseGPUReadings(
 				if s.value < 0 || s.value > gpuMemoryMaxMiB || s.value != math.Trunc(s.value) {
 					return nil, errGPUReadingsInvalid
 				}
-				if r.memory == nil {
-					r.memory = &agentv1.GpuMemory{}
-				}
-				setGPUMemory(r.memory, f.name, &agentv1.GpuMemoryReading{
+				r.memory = &agentv1.GpuMemory{Total: &agentv1.GpuMemoryReading{
 					Bytes: int64(s.value) << 20, SampledAt: s.at,
-				})
+				}}
 			case gpuPowerGroup:
 				if s.value < 0 || s.value > gpuPowerMaxWatts {
 					return nil, errGPUReadingsInvalid
@@ -206,38 +198,18 @@ func parseGPUReadings(
 				if r.power == nil {
 					r.power = &agentv1.GpuPower{}
 				}
-				setGPUPower(r.power, f.name, &agentv1.GpuPowerReading{Watts: s.value, SampledAt: s.at})
+				value := &agentv1.GpuPowerReading{Watts: s.value, SampledAt: s.at}
+				switch f.name {
+				case "limit":
+					r.power.Limit = value
+				case "max_limit":
+					r.power.MaxLimit = value
+				}
 			}
 		}
 		out[uuid] = r
 	}
 	return out, nil
-}
-
-func setGPUMemory(m *agentv1.GpuMemory, name string, r *agentv1.GpuMemoryReading) {
-	switch name {
-	case "total":
-		m.Total = r
-	case "used":
-		m.Used = r
-	case "free":
-		m.Free = r
-	case "reserved":
-		m.Reserved = r
-	}
-}
-
-func setGPUPower(p *agentv1.GpuPower, name string, r *agentv1.GpuPowerReading) {
-	switch name {
-	case "draw":
-		p.Draw = r
-	case "limit":
-		p.Limit = r
-	case "default_limit":
-		p.DefaultLimit = r
-	case "enforced_limit":
-		p.EnforcedLimit = r
-	}
 }
 
 // applyGPUReadings gives every GPU of the agents' topologies its requested readings, all null for

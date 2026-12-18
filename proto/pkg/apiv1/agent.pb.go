@@ -93,12 +93,12 @@ type GetAgentsRequest struct {
 	ExcludeSlots bool `protobuf:"varint,6,opt,name=exclude_slots,json=excludeSlots,proto3" json:"exclude_slots,omitempty"`
 	// exclude containers
 	ExcludeContainers bool `protobuf:"varint,7,opt,name=exclude_containers,json=excludeContainers,proto3" json:"exclude_containers,omitempty"`
-	// Read each GPU's memory from the cluster's DCGM-Exporter in the Prometheus
+	// Read each GPU's total memory from DCGM-Exporter in the Prometheus
 	// of integrations.task_resources into gpu_topology.gpus[].memory. It needs
 	// the permission to view agent details, and it cannot be combined with
 	// exclude_slots. A failed query fails the request.
 	IncludeGpuMemory bool `protobuf:"varint,8,opt,name=include_gpu_memory,json=includeGpuMemory,proto3" json:"include_gpu_memory,omitempty"`
-	// Read each GPU's power draw and limits into gpu_topology.gpus[].power, from
+	// Read configured and maximum limits into gpu_topology.gpus[].power, from
 	// the same source and under the same conditions as include_gpu_memory. With
 	// both, the master sends one query.
 	IncludeGpuPower bool `protobuf:"varint,9,opt,name=include_gpu_power,json=includeGpuPower,proto3" json:"include_gpu_power,omitempty"`
