@@ -7,6 +7,20 @@
 ###############
 
 **************
+ Version 0.46
+**************
+
+Version 0.46.0
+==============
+
+**Release Date:** December 19, 2026
+
+**New Features**
+
+-  Share **Resources** independently of logs. Existing jobs may share historical
+   measurements with users who can read the title, even when logs are private.
+
+**************
  Version 0.45
 **************
 
