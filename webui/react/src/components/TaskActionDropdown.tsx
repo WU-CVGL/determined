@@ -23,7 +23,7 @@ import userStore from 'stores/users';
 import { TaskAction as Action, CommandTask, CommandType, InteractiveTaskTab } from 'types';
 import { copyToClipboard } from 'utils/dom';
 import handleError, { ErrorLevel, ErrorType } from 'utils/error';
-import { configHidden, jobDisplayName } from 'utils/jobPrivacy';
+import { configHidden, jobDisplayName, resourcesHidden } from 'utils/jobPrivacy';
 import { capitalize } from 'utils/string';
 import {
   canBeOpened,
@@ -103,7 +103,8 @@ const TaskActionDropdown: React.FC<Props> = ({
   // managing, with the destructive Kill last. Items that do not apply are left out.
   const menuItems: MenuItem[] = useMemo(() => {
     const items: MenuItem[] = [{ key: Action.ViewLogs, label: 'View Logs' }];
-    if (resourcesEnabled) items.push({ key: Action.ViewResources, label: 'View Resources' });
+    if (resourcesEnabled && !resourcesHidden(task.capabilities))
+      items.push({ key: Action.ViewResources, label: 'View Resources' });
     items.push({ key: Action.CopyTaskID, label: 'Copy Task ID' });
     if (task.capabilities?.manageSharing && task.jobId) {
       items.push({ key: Action.Sharing, label: 'Sharing' });

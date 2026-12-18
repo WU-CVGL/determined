@@ -39,7 +39,13 @@ describe('taskNameRenderer', () => {
 });
 
 describe('job privacy', () => {
-  const hidden = { manageSharing: false, viewConfig: false, viewLogs: false, viewTitle: false };
+  const hidden = {
+    manageSharing: false,
+    viewConfig: false,
+    viewLogs: false,
+    viewResources: false,
+    viewTitle: false,
+  };
 
   it('names a task whose title is not shared by its kind and short ID', () => {
     renderName({

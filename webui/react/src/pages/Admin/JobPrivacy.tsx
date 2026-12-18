@@ -22,6 +22,7 @@ const ROW_LABELS: Record<JobContentKind, string> = {
   [V1JobContentKind.TITLE]: 'Titles',
   [V1JobContentKind.LOGS]: 'Logs',
   [V1JobContentKind.CONFIG]: 'Config',
+  [V1JobContentKind.RESOURCES]: 'Resources',
 };
 
 interface PolicyRow {

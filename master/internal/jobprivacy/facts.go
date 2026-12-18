@@ -13,13 +13,15 @@ import (
 
 // factsRow is a job joined with its owner's preferences.
 type factsRow struct {
-	JobID          model.JobID   `bun:"job_id"`
-	OwnerID        *model.UserID `bun:"owner_id"`
-	TitleAudience  []string      `bun:"title_audience,array"`
-	LogsAudience   []string      `bun:"logs_audience,array"`
-	ConfigAudience []string      `bun:"config_audience,array"`
-	ShareTitles    bool          `bun:"share_titles"`
-	ShareLogs      bool          `bun:"share_logs"`
+	JobID             model.JobID   `bun:"job_id"`
+	OwnerID           *model.UserID `bun:"owner_id"`
+	TitleAudience     []string      `bun:"title_audience,array"`
+	LogsAudience      []string      `bun:"logs_audience,array"`
+	ResourcesAudience []string      `bun:"resources_audience,array"`
+	ConfigAudience    []string      `bun:"config_audience,array"`
+	ShareTitles       bool          `bun:"share_titles"`
+	ShareLogs         bool          `bun:"share_logs"`
+	ShareResources    bool          `bun:"share_resources"`
 }
 
 // readError is the error of a job privacy read that failed.
@@ -45,11 +47,12 @@ func Facts(
 	var rows []factsRow
 	err := idb.NewSelect().
 		TableExpr("jobs AS j").
-		// A user without a preference row has both switches on.
+		// A user without a preference row has all switches on.
 		Join("LEFT JOIN user_job_privacy AS pu ON pu.user_id = j.owner_id").
-		ColumnExpr("j.job_id, j.owner_id, j.title_audience, j.logs_audience, j.config_audience").
+		ColumnExpr("j.job_id, j.owner_id, j.title_audience, j.logs_audience, j.config_audience, j.resources_audience").
 		ColumnExpr("COALESCE(pu.share_titles, TRUE) AS share_titles").
 		ColumnExpr("COALESCE(pu.share_logs, TRUE) AS share_logs").
+		ColumnExpr("COALESCE(pu.share_resources, TRUE) AS share_resources").
 		Where("j.job_id IN (?)", bun.In(jobIDs)).
 		Scan(ctx, &rows)
 	if err != nil {
@@ -57,14 +60,16 @@ func Facts(
 	}
 	for _, r := range rows {
 		facts[r.JobID] = JobFacts{
-			JobID:       r.JobID,
-			OwnerID:     r.OwnerID,
-			Exists:      true,
-			Title:       r.TitleAudience,
-			Logs:        r.LogsAudience,
-			Config:      r.ConfigAudience,
-			ShareTitles: r.ShareTitles,
-			ShareLogs:   r.ShareLogs,
+			JobID:          r.JobID,
+			OwnerID:        r.OwnerID,
+			Exists:         true,
+			Title:          r.TitleAudience,
+			Logs:           r.LogsAudience,
+			Resources:      r.ResourcesAudience,
+			Config:         r.ConfigAudience,
+			ShareTitles:    r.ShareTitles,
+			ShareLogs:      r.ShareLogs,
+			ShareResources: r.ShareResources,
 		}
 	}
 	return facts, nil
@@ -155,28 +160,6 @@ func TaskJobs(
 	return jobs, nil
 }
 
-// RequireTaskOwner checks ownership independently of the sharing preferences for
-// titles, logs and config. TaskJobs also resolves unmanaged trials and legacy commands.
-func RequireTaskOwner(ctx context.Context, userID model.UserID, taskID model.TaskID) error {
-	tasks, err := TaskJobs(ctx, nil, []model.TaskID{taskID})
-	if err != nil {
-		return err
-	}
-	task := tasks[taskID]
-	owned := task.LegacyOwnerID != nil && *task.LegacyOwnerID == userID
-	if task.JobID != nil {
-		owned, err = db.Bun().NewSelect().Table("jobs").
-			Where("job_id = ? AND owner_id = ?", *task.JobID, userID).Exists(ctx)
-		if err != nil {
-			return readError(err)
-		}
-	}
-	if !owned {
-		return status.Error(codes.PermissionDenied, "task owner required")
-	}
-	return nil
-}
-
 // ForTaskJobs returns the viewer's capabilities on each resolved task (TaskJobs). A task whose
 // TaskJob is empty is hidden from non-admins.
 func ForTaskJobs(
@@ -222,10 +205,11 @@ func ForTaskJobs(
 		case tj.LegacyOwnerID != nil:
 			s := switches[*tj.LegacyOwnerID]
 			caps[id] = Effective(v, JobFacts{
-				OwnerID:     tj.LegacyOwnerID,
-				Exists:      true,
-				ShareTitles: s.ShareTitles,
-				ShareLogs:   s.ShareLogs,
+				OwnerID:        tj.LegacyOwnerID,
+				Exists:         true,
+				ShareTitles:    s.ShareTitles,
+				ShareLogs:      s.ShareLogs,
+				ShareResources: s.ShareResources,
 			}, p)
 		}
 	}
@@ -260,7 +244,7 @@ func ForTasks(
 	return caps, nil
 }
 
-// ownerSwitches reads the switches of the users; a user without a row has both on.
+// ownerSwitches reads the switches of the users; a user without a row has all on.
 func ownerSwitches(
 	ctx context.Context, userIDs []model.UserID,
 ) (map[model.UserID]UserPrivacy, error) {
@@ -277,17 +261,17 @@ func ownerSwitches(
 		return nil, readError(err)
 	}
 	for _, r := range rows {
-		switches[r.UserID] = UserPrivacy{ShareTitles: r.ShareTitles, ShareLogs: r.ShareLogs}
+		switches[r.UserID] = UserPrivacy{ShareTitles: r.ShareTitles, ShareLogs: r.ShareLogs, ShareResources: r.ShareResources}
 	}
 	return switches, nil
 }
 
-// Require returns nil when the viewer may read the kind (logs or config) of the job, and
+// Require returns nil when the viewer may read the kind (logs, resources or config) of the job, and
 // PermissionDenied "logs not shared" or "config not shared" otherwise. It runs after the existing
 // base check, never instead of it. The title has no Require: a hidden title is redacted, not
 // refused.
 func Require(ctx context.Context, v Viewer, jobID model.JobID, k Kind) error {
-	if k != Logs && k != Config {
+	if k != Logs && k != Config && k != Resources {
 		return deniedError(k)
 	}
 	caps, err := ForJobs(ctx, v, []model.JobID{jobID})
@@ -302,7 +286,7 @@ func Require(ctx context.Context, v Viewer, jobID model.JobID, k Kind) error {
 
 // RequireTask is Require for the job of a task (ForTasks).
 func RequireTask(ctx context.Context, v Viewer, taskID model.TaskID, k Kind) error {
-	if k != Logs && k != Config {
+	if k != Logs && k != Config && k != Resources {
 		return deniedError(k)
 	}
 	caps, err := ForTasks(ctx, v, []model.TaskID{taskID})

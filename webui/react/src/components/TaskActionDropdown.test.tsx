@@ -154,6 +154,7 @@ describe('TaskActionDropdown', () => {
       manageSharing: true,
       viewConfig: true,
       viewLogs: true,
+      viewResources: true,
       viewTitle: true,
     };
 
@@ -443,6 +444,7 @@ describe('TaskActionDropdown', () => {
         manageSharing: false,
         viewConfig: false,
         viewLogs: true,
+        viewResources: true,
         viewTitle: true,
       };
       await openLaunchAgainMenu({ capabilities, type: CommandType.Shell }, admin);

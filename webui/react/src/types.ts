@@ -775,6 +775,7 @@ export const JobCapabilities: t.Type<Api.V1JobCapabilities> = t.type({
   manageSharing: t.boolean,
   viewConfig: t.boolean,
   viewLogs: t.boolean,
+  viewResources: t.boolean,
   viewTitle: t.boolean,
 });
 export type JobCapabilities = t.TypeOf<typeof JobCapabilities>;

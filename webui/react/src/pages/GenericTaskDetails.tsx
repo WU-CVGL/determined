@@ -25,7 +25,13 @@ import { getGenericTask, getGenericTaskConfig, getGenericTasks, getTask } from '
 import { V1TaskType } from 'services/api-ts-sdk';
 import { GenericTask, RawJson, TaskItem, ValueOf } from 'types';
 import handleError, { ErrorType } from 'utils/error';
-import { configHidden, isConfigNotShared, jobDisplayName, logsHidden } from 'utils/jobPrivacy';
+import {
+  configHidden,
+  isConfigNotShared,
+  jobDisplayName,
+  logsHidden,
+  resourcesHidden,
+} from 'utils/jobPrivacy';
 import { isAborted, isNotFound } from 'utils/service';
 
 import css from './GenericTaskDetails.module.scss';
@@ -248,7 +254,10 @@ const GenericTaskDetails: React.FC = () => {
         label: 'Logs',
       },
     ];
-    if (resourcesEnabled || tabKey === TabType.Resources) {
+    if (
+      (resourcesEnabled && !resourcesHidden(summary?.capabilities)) ||
+      tabKey === TabType.Resources
+    ) {
       tabs.push({
         children: (
           <TaskResourcesPanel

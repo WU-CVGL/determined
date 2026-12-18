@@ -25,8 +25,8 @@ import (
 type Exprs struct {
 	jobIDCol string
 
-	// Title, Logs and Config are whether the viewer may read the kind of the row's job.
-	Title, Logs, Config string
+	// Title, Logs, Config and Resources are whether the viewer may read the kind of the row's job.
+	Title, Logs, Config, Resources string
 	// ManageSharing is whether the viewer may change the job's sharing: the owner and admins.
 	ManageSharing string
 }
@@ -52,11 +52,13 @@ func SQL(v Viewer, p Policy, jobIDCol string) Exprs {
 	// A job exists, and either the viewer owns it or the non-owner branch holds. The owner test is
 	// IS NOT DISTINCT FROM so that an ownerless job gives FALSE, not NULL.
 	const wrap = `(pj.job_id IS NOT NULL AND (pj.owner_id IS NOT DISTINCT FROM %s OR (%s)))`
-	// The non-owner branches. Logs and config also need the title's.
+	// The non-owner branches. Logs, resources and config also need the title's.
 	titleBranch := sqlBool(p.Title.Allowed) + ` AND COALESCE(pu.share_titles, TRUE) AND
 		(pj.title_audience IS NULL OR 'authenticated' = ANY(pj.title_audience))`
 	logsBranch := sqlBool(p.Logs.Allowed) + ` AND COALESCE(pu.share_logs, TRUE) AND
 		(pj.logs_audience IS NULL OR 'authenticated' = ANY(pj.logs_audience))`
+	resourcesBranch := sqlBool(p.Resources.Allowed) + ` AND COALESCE(pu.share_resources, TRUE) AND
+		(pj.resources_audience IS NULL OR 'authenticated' = ANY(pj.resources_audience))`
 	configBranch := sqlBool(p.Config.Allowed) + ` AND
 		(pj.config_audience IS NULL OR 'authenticated' = ANY(pj.config_audience))`
 	uid := strconv.Itoa(int(v.ID))
@@ -64,6 +66,7 @@ func SQL(v Viewer, p Policy, jobIDCol string) Exprs {
 		jobIDCol:      jobIDCol,
 		Title:         fmt.Sprintf(wrap, uid, titleBranch),
 		Logs:          fmt.Sprintf(wrap, uid, titleBranch+" AND "+logsBranch),
+		Resources:     fmt.Sprintf(wrap, uid, titleBranch+" AND "+resourcesBranch),
 		Config:        fmt.Sprintf(wrap, uid, titleBranch+" AND "+configBranch),
 		ManageSharing: "(pj.job_id IS NOT NULL AND pj.owner_id IS NOT DISTINCT FROM " + uid + ")",
 	}
@@ -74,7 +77,7 @@ func SQL(v Viewer, p Policy, jobIDCol string) Exprs {
 // values whoever asks.
 func Unrestricted(jobIDCol string) Exprs {
 	return Exprs{
-		jobIDCol: jobIDCol, Title: sqlTrue, Logs: sqlTrue, Config: sqlTrue, ManageSharing: sqlTrue,
+		jobIDCol: jobIDCol, Title: sqlTrue, Logs: sqlTrue, Resources: sqlTrue, Config: sqlTrue, ManageSharing: sqlTrue,
 	}
 }
 
@@ -128,28 +131,31 @@ func (e Exprs) NoJoin() Exprs {
 		jobIDCol:      e.jobIDCol,
 		Title:         exists(e.Title),
 		Logs:          exists(e.Logs),
+		Resources:     exists(e.Resources),
 		Config:        exists(e.Config),
 		ManageSharing: exists(e.ManageSharing),
 	}
 }
 
-// Columns selects the expressions as title_visible, logs_visible, config_visible and
+// Columns selects the expressions as title_visible, logs_visible, resources_visible, config_visible and
 // manage_sharing, so that the capabilities of a returned row come from the same values its filter
 // and sort used.
 func (e Exprs) Columns(q *bun.SelectQuery) *bun.SelectQuery {
 	return q.
 		ColumnExpr(e.Title + " AS title_visible").
 		ColumnExpr(e.Logs + " AS logs_visible").
+		ColumnExpr(e.Resources + " AS resources_visible").
 		ColumnExpr(e.Config + " AS config_visible").
 		ColumnExpr(e.ManageSharing + " AS manage_sharing")
 }
 
 // Visible are the selected expressions of one row.
 type Visible struct {
-	TitleVisible  bool `bun:"title_visible"`
-	LogsVisible   bool `bun:"logs_visible"`
-	ConfigVisible bool `bun:"config_visible"`
-	ManageSharing bool `bun:"manage_sharing"`
+	TitleVisible     bool `bun:"title_visible"`
+	LogsVisible      bool `bun:"logs_visible"`
+	ResourcesVisible bool `bun:"resources_visible"`
+	ConfigVisible    bool `bun:"config_visible"`
+	ManageSharing    bool `bun:"manage_sharing"`
 }
 
 // Caps returns the capabilities of the row.
@@ -157,6 +163,7 @@ func (r Visible) Caps() Caps {
 	return Caps{
 		ViewTitle:     r.TitleVisible,
 		ViewLogs:      r.LogsVisible,
+		ViewResources: r.ResourcesVisible,
 		ViewConfig:    r.ConfigVisible,
 		ManageSharing: r.ManageSharing,
 	}
@@ -166,7 +173,7 @@ func (r Visible) Caps() Caps {
 // for queries that scan a column into that message.
 func (e Exprs) CapabilitiesJSON() string {
 	return "jsonb_build_object('view_title', " + e.Title + ", 'view_logs', " + e.Logs +
-		", 'view_config', " + e.Config + ", 'manage_sharing', " + e.ManageSharing + ")"
+		", 'view_resources', " + e.Resources + ", 'view_config', " + e.Config + ", 'manage_sharing', " + e.ManageSharing + ")"
 }
 
 // when is expr when the condition holds, else NULL. A condition that is always TRUE (an admin's)

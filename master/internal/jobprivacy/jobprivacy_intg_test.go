@@ -65,14 +65,15 @@ func setPreferences(
 
 // insertJob inserts a job with the given audiences, bypassing the stamping of db.AddJobTx.
 func insertJob(
-	ctx context.Context, t *testing.T, ownerID *model.UserID, title, logs, cfg []string,
+	ctx context.Context, t *testing.T, ownerID *model.UserID, title, logs, cfg, resources []string,
 ) model.JobID {
 	t.Helper()
 	id := model.NewJobID()
 	_, err := db.Bun().NewRaw(`INSERT INTO jobs
-		(job_id, job_type, owner_id, title_audience, logs_audience, config_audience)
-		VALUES (?, 'COMMAND', ?, ?, ?, ?)`,
-		id, ownerID, pgdialect.Array(title), pgdialect.Array(logs), pgdialect.Array(cfg)).Exec(ctx)
+		(job_id, job_type, owner_id, title_audience, logs_audience, config_audience, resources_audience)
+		VALUES (?, 'COMMAND', ?, ?, ?, ?, ?)`,
+		id, ownerID, pgdialect.Array(title), pgdialect.Array(logs), pgdialect.Array(cfg),
+		pgdialect.Array(resources)).Exec(ctx)
 	require.NoError(t, err)
 	return id
 }
@@ -88,6 +89,8 @@ func TestSQLMatchesEffective(t *testing.T) {
 		owners = append(owners, u)
 		if sw.hasPreferences {
 			setPreferences(ctx, t, db.Bun(), u.ID, sw.titles, sw.logs, nil, nil)
+			_, err := db.Bun().NewRaw("UPDATE user_job_privacy SET share_resources = ? WHERE user_id = ?", sw.resources, u.ID).Exec(ctx)
+			require.NoError(t, err)
 		}
 	}
 	ownerIDs := []*model.UserID{nil}
@@ -98,7 +101,9 @@ func TestSQLMatchesEffective(t *testing.T) {
 		for _, ta := range audiences {
 			for _, la := range audiences {
 				for _, ca := range audiences {
-					jobIDs = append(jobIDs, insertJob(ctx, t, ownerID, ta, la, ca))
+					for _, ra := range audiences {
+						jobIDs = append(jobIDs, insertJob(ctx, t, ownerID, ta, la, ca, ra))
+					}
 				}
 			}
 		}
@@ -180,7 +185,7 @@ func TestReadPolicy(t *testing.T) {
 	p, err := ReadPolicy(ctx, nil)
 	require.NoError(t, err)
 	public := KindPolicy{Allowed: true, NewJobAudience: []string{AudienceAuthenticated}}
-	require.Equal(t, Policy{Title: public, Logs: public, Config: public}, p)
+	require.Equal(t, Policy{Title: public, Logs: public, Config: public, Resources: public}, p)
 
 	// A missing row forbids its kind. The row is removed in a transaction that is rolled back, so
 	// no other test sees it.
@@ -213,7 +218,7 @@ func TestReadUserPrivacy(t *testing.T) {
 	setPreferences(ctx, t, db.Bun(), u.ID, false, true, []string{}, nil)
 	got, err = ReadUserPrivacy(ctx, nil, u.ID)
 	require.NoError(t, err)
-	require.Equal(t, UserPrivacy{ShareTitles: false, ShareLogs: true, NewJobTitles: []string{}}, got)
+	require.Equal(t, UserPrivacy{ShareTitles: false, ShareLogs: true, ShareResources: true, NewJobTitles: []string{}}, got)
 	require.NotNil(t, got.NewJobTitles)
 	require.Nil(t, got.NewJobLogs)
 }
@@ -224,17 +229,17 @@ func TestForJobsAndRequire(t *testing.T) {
 	other := db.RequireMockUser(t, db.SingleDB())
 	all := []string{AudienceAuthenticated}
 
-	public := insertJob(ctx, t, &owner.ID, all, all, all)
-	private := insertJob(ctx, t, &owner.ID, all, []string{}, []string{})
-	legacy := insertJob(ctx, t, &owner.ID, nil, nil, nil)
+	public := insertJob(ctx, t, &owner.ID, all, all, all, all)
+	private := insertJob(ctx, t, &owner.ID, all, []string{}, []string{}, all)
+	legacy := insertJob(ctx, t, &owner.ID, nil, nil, nil, nil)
 	missing := model.NewJobID()
 
 	caps, err := ForJobs(ctx, Viewer{ID: other.ID}, []model.JobID{public, private, legacy, missing})
 	require.NoError(t, err)
 	require.Equal(t, map[model.JobID]Caps{
-		public:  {ViewTitle: true, ViewLogs: true, ViewConfig: true},
-		private: {ViewTitle: true},
-		legacy:  {ViewTitle: true, ViewLogs: true, ViewConfig: true},
+		public:  {ViewTitle: true, ViewLogs: true, ViewConfig: true, ViewResources: true},
+		private: {ViewTitle: true, ViewResources: true},
+		legacy:  {ViewTitle: true, ViewLogs: true, ViewConfig: true, ViewResources: true},
 		missing: {},
 	}, caps)
 
@@ -290,7 +295,7 @@ func TestForTasks(t *testing.T) {
 	addTask := func(jobID *model.JobID) model.TaskID {
 		return addTaskOfType(jobID, model.TaskTypeCommand)
 	}
-	private := insertJob(ctx, t, &owner.ID, []string{}, []string{}, []string{})
+	private := insertJob(ctx, t, &owner.ID, []string{}, []string{}, []string{}, []string{})
 	withJob := addTask(&private)
 
 	// A task without a job takes its owner from its command record.
@@ -310,20 +315,11 @@ func TestForTasks(t *testing.T) {
 	unknown := model.NewTaskID()
 
 	ids := []model.TaskID{withJob, legacy, orphan, trialOrphan, unknown}
-	for _, id := range ids {
-		require.Equal(t, codes.PermissionDenied, status.Code(RequireTaskOwner(ctx, other.ID, id)))
-		if id == withJob || id == legacy {
-			require.NoError(t, RequireTaskOwner(ctx, owner.ID, id))
-		} else {
-			require.Equal(t, codes.PermissionDenied, status.Code(RequireTaskOwner(ctx, owner.ID, id)))
-		}
-	}
-
 	caps, err := ForTasks(ctx, Viewer{ID: other.ID}, ids)
 	require.NoError(t, err)
 	require.Equal(t, map[model.TaskID]Caps{
 		withJob:     {},
-		legacy:      {ViewTitle: true, ViewLogs: true, ViewConfig: true},
+		legacy:      {ViewTitle: true, ViewLogs: true, ViewConfig: true, ViewResources: true},
 		orphan:      {},
 		trialOrphan: {},
 		unknown:     {},
@@ -384,6 +380,7 @@ func TestAddJobStamps(t *testing.T) {
 		require.Equal(t, stored.TitleAudience, j.TitleAudience)
 		require.Equal(t, stored.LogsAudience, j.LogsAudience)
 		require.Equal(t, stored.ConfigAudience, j.ConfigAudience)
+		require.Equal(t, stored.ResourcesAudience, j.ResourcesAudience)
 		return stored
 	}
 	inTx := func(f func(tx bun.Tx)) {
@@ -403,10 +400,22 @@ func TestAddJobStamps(t *testing.T) {
 	// The defaults: every audience is the policy's.
 	j := addJob(db.Bun(), &u.ID)
 	require.Equal(t, all, j.TitleAudience)
+	require.Equal(t, all, j.ResourcesAudience)
 	require.Equal(t, all, j.LogsAudience)
 	require.Equal(t, all, j.ConfigAudience)
 	require.Nil(t, j.SharingUpdatedBy)
 	require.Nil(t, j.SharingUpdatedAt)
+
+	inTx(func(tx bun.Tx) {
+		_, err := tx.NewRaw(`INSERT INTO user_job_privacy (user_id, new_job_resources_audience)
+			VALUES (?, '{}')`, u.ID).Exec(ctx)
+		require.NoError(t, err)
+		private := addJob(tx, &u.ID)
+		require.Equal(t, none, private.ResourcesAudience)
+		require.Equal(t, all, private.LogsAudience)
+		setPolicy(tx, "resources", false, all)
+		require.Equal(t, none, addJob(tx, nil).ResourcesAudience)
+	})
 
 	// An ownerless job takes the policy's audiences.
 	j = addJob(db.Bun(), nil)

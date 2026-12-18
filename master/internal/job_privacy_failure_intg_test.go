@@ -229,9 +229,9 @@ func TestJobPrivacyUnmanagedTrialTasks(t *testing.T) {
 	requireCaps(other, jobprivacy.Caps{}, "hidden")
 	requireCaps(owner, jobprivacy.AllCaps, "hidden, the owner")
 	shareJob(ownerCtx, t, api, jobID, true, true, true)
-	requireCaps(other, jobprivacy.Caps{ViewTitle: true, ViewLogs: true, ViewConfig: true}, "shared")
+	requireCaps(other, jobprivacy.Caps{ViewTitle: true, ViewResources: true, ViewLogs: true, ViewConfig: true}, "shared")
 	shareJob(ownerCtx, t, api, jobID, true, false, true)
-	requireCaps(other, jobprivacy.Caps{ViewTitle: true, ViewConfig: true}, "logs hidden")
+	requireCaps(other, jobprivacy.Caps{ViewTitle: true, ViewResources: true, ViewConfig: true}, "logs hidden")
 }
 
 // TestJobPrivacyLabelEdits checks that an editor who may not read an experiment's title can add

@@ -159,6 +159,7 @@ describe('Experiment Utilities', () => {
       manageSharing: false,
       viewConfig,
       viewLogs: viewTitle,
+      viewResources: viewTitle,
       viewTitle,
     });
     const permissions = {

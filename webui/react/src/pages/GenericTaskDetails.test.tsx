@@ -136,6 +136,7 @@ describe('GenericTaskDetails', () => {
       manageSharing: false,
       viewConfig: false,
       viewLogs: false,
+      viewResources: false,
       viewTitle: false,
     };
 
@@ -194,7 +195,13 @@ describe('GenericTaskDetails', () => {
       vi.mocked(getTask).mockResolvedValue(taskItem(GenericTaskState.Active));
       vi.mocked(getGenericTask).mockResolvedValue({
         ...summary,
-        capabilities: { manageSharing: true, viewConfig: true, viewLogs: true, viewTitle: true },
+        capabilities: {
+          manageSharing: true,
+          viewConfig: true,
+          viewLogs: true,
+          viewResources: true,
+          viewTitle: true,
+        },
       });
       vi.mocked(getJobSharing).mockResolvedValue({
         rules: [
@@ -236,6 +243,7 @@ describe('GenericTaskDetails', () => {
         manageSharing: false,
         viewConfig: true,
         viewLogs: true,
+        viewResources: true,
         viewTitle: true,
       };
       // Whether each task's config is shared, as the master decides it now.

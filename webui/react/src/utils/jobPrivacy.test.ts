@@ -15,12 +15,14 @@ const hidden: JobCapabilities = {
   manageSharing: false,
   viewConfig: false,
   viewLogs: false,
+  viewResources: false,
   viewTitle: false,
 };
 const shared: JobCapabilities = {
   manageSharing: false,
   viewConfig: true,
   viewLogs: true,
+  viewResources: true,
   viewTitle: true,
 };
 

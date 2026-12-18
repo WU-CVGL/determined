@@ -106,7 +106,13 @@ describe('sortJobs on the text cases of the shared fixture', () => {
 });
 
 describe('jobs whose title is not shared', () => {
-  const hidden = { manageSharing: false, viewConfig: false, viewLogs: false, viewTitle: false };
+  const hidden = {
+    manageSharing: false,
+    viewConfig: false,
+    viewLogs: false,
+    viewResources: false,
+    viewTitle: false,
+  };
   // As the master lists them: an empty name and the capabilities.
   const hiddenJobs: FullJob[] = [
     { ...jobs[0], capabilities: hidden, jobId: 'hidden-a', name: '' },

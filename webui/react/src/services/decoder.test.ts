@@ -300,6 +300,7 @@ describe('Decoder', () => {
         manageSharing: false,
         viewConfig: false,
         viewLogs: true,
+        viewResources: true,
         viewTitle: true,
       };
       expect(decoder.mapV1Task({ ...task, capabilities }).capabilities).toStrictEqual(capabilities);
@@ -353,9 +354,15 @@ describe('Decoder', () => {
       manageSharing: false,
       viewConfig: false,
       viewLogs: false,
+      viewResources: false,
       viewTitle: false,
     };
-    const configHidden: V1JobCapabilities = { ...hidden, viewLogs: true, viewTitle: true };
+    const configHidden: V1JobCapabilities = {
+      ...hidden,
+      viewLogs: true,
+      viewResources: true,
+      viewTitle: true,
+    };
     const sdkTaskOf = (capabilities: V1JobCapabilities): V1GenericTask => ({
       capabilities,
       description: 'evaluates',

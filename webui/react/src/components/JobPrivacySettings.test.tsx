@@ -18,11 +18,13 @@ const allowAll: V1JobPrivacyRule[] = [
   { kind: V1JobContentKind.TITLE, newJobAudience: { allUsers: true }, sharingAllowed: true },
   { kind: V1JobContentKind.LOGS, newJobAudience: { allUsers: true }, sharingAllowed: true },
   { kind: V1JobContentKind.CONFIG, newJobAudience: { allUsers: true }, sharingAllowed: true },
+  { kind: V1JobContentKind.RESOURCES, newJobAudience: { allUsers: true }, sharingAllowed: true },
 ];
 
 const MINE: V1UserJobPrivacy = {
   newJobLogs: { allUsers: false },
   shareLogs: true,
+  shareResources: true,
   shareTitles: true,
 };
 
@@ -37,7 +39,7 @@ const setup = async () => {
   await screen.findByText('Share titles');
 };
 
-type Kind = 'titles' | 'logs';
+type Kind = 'titles' | 'logs' | 'resources';
 const toggle = (kind: Kind) =>
   within(screen.getByTestId(`job-privacy-${kind}-switch`)).getByRole('switch');
 const select = (kind: Kind) => screen.getByTestId(`job-privacy-${kind}-new-jobs`);
@@ -95,6 +97,15 @@ describe('JobPrivacySettings', () => {
     await choose('logs', 'Everyone');
     await waitFor(() => expect(patchMyJobPrivacy).toHaveBeenCalledTimes(2));
     expect(lastPatch()).toEqual({ newJobLogs: { allUsers: true } });
+  });
+
+  it('sets the resource switch and new job audience independently', async () => {
+    await setup();
+    await user.click(toggle('resources'));
+    await waitFor(() => expect(lastPatch()).toEqual({ shareResources: false }));
+    expect(toggle('logs')).toBeChecked();
+    await choose('resources', 'Only me');
+    await waitFor(() => expect(lastPatch()).toEqual({ newJobResources: { allUsers: false } }));
   });
 
   it('sends a reset for Default', async () => {

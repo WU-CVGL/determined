@@ -6330,9 +6330,15 @@ export interface V1JobCapabilities {
      * @memberof V1JobCapabilities
      */
     manageSharing: boolean;
+    /**
+     * The user may view the Resources dashboard.
+     * @type {boolean}
+     * @memberof V1JobCapabilities
+     */
+    viewResources: boolean;
 }
 /**
- * The content kinds of job privacy.   - JOB_CONTENT_KIND_UNSPECIFIED: Unspecified kind.  - JOB_CONTENT_KIND_TITLE: The job's name, description, labels and notes.  - JOB_CONTENT_KIND_LOGS: The job's logs.  - JOB_CONTENT_KIND_CONFIG: The job's config.
+ * The content kinds of job privacy.   - JOB_CONTENT_KIND_UNSPECIFIED: Unspecified kind.  - JOB_CONTENT_KIND_TITLE: The job's name, description, labels and notes.  - JOB_CONTENT_KIND_LOGS: The job's logs.  - JOB_CONTENT_KIND_CONFIG: The job's config.  - JOB_CONTENT_KIND_RESOURCES: Task resource measurements and their allocation list.
  * @export
  * @enum {string}
  */
@@ -6341,6 +6347,7 @@ export const V1JobContentKind = {
     TITLE: 'JOB_CONTENT_KIND_TITLE',
     LOGS: 'JOB_CONTENT_KIND_LOGS',
     CONFIG: 'JOB_CONTENT_KIND_CONFIG',
+    RESOURCES: 'JOB_CONTENT_KIND_RESOURCES',
 } as const
 export type V1JobContentKind = ValueOf<typeof V1JobContentKind>
 /**
@@ -6423,6 +6430,12 @@ export interface V1JobSharing {
      * @memberof V1JobSharing
      */
     updatedAt?: Date | DateString;
+    /**
+     * Who may view the Resources dashboard.
+     * @type {V1JobAudience}
+     * @memberof V1JobSharing
+     */
+    resources?: V1JobAudience;
 }
 /**
  * Job summary.
@@ -7912,6 +7925,12 @@ export interface V1PatchJobSharingRequest {
      * @memberof V1PatchJobSharingRequest
      */
     config?: V1JobAudience;
+    /**
+     * Who may view the Resources dashboard.
+     * @type {V1JobAudience}
+     * @memberof V1PatchJobSharingRequest
+     */
+    resources?: V1JobAudience;
 }
 /**
  * Response to PatchJobSharingRequest.
@@ -8112,6 +8131,24 @@ export interface V1PatchMyJobPrivacyRequest {
      * @memberof V1PatchMyJobPrivacyRequest
      */
     resetNewJobLogs?: boolean;
+    /**
+     * Whether the user's jobs can share resource measurements.
+     * @type {boolean}
+     * @memberof V1PatchMyJobPrivacyRequest
+     */
+    shareResources?: boolean;
+    /**
+     * The resources audience of new jobs.
+     * @type {V1JobAudience}
+     * @memberof V1PatchMyJobPrivacyRequest
+     */
+    newJobResources?: V1JobAudience;
+    /**
+     * Return the resources audience to the cluster default.
+     * @type {boolean}
+     * @memberof V1PatchMyJobPrivacyRequest
+     */
+    resetNewJobResources?: boolean;
 }
 /**
  * Response to PatchMyJobPrivacyRequest.
@@ -13212,6 +13249,18 @@ export interface V1UserJobPrivacy {
      * @memberof V1UserJobPrivacy
      */
     newJobLogs?: V1JobAudience;
+    /**
+     * Whether the user's jobs can share resource measurements.
+     * @type {boolean}
+     * @memberof V1UserJobPrivacy
+     */
+    shareResources: boolean;
+    /**
+     * The resources audience of new jobs. Unset uses the cluster default.
+     * @type {V1JobAudience}
+     * @memberof V1UserJobPrivacy
+     */
+    newJobResources?: V1JobAudience;
 }
 /**
  * 

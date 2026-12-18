@@ -28,7 +28,7 @@ type KindPolicy struct {
 
 // Policy is the cluster policy, read once per request.
 type Policy struct {
-	Title, Logs, Config KindPolicy
+	Title, Logs, Config, Resources KindPolicy
 }
 
 // Kind returns the policy for one kind.
@@ -38,6 +38,8 @@ func (p Policy) Kind(k Kind) KindPolicy {
 		return p.Title
 	case Logs:
 		return p.Logs
+	case Resources:
+		return p.Resources
 	case Config:
 		return p.Config
 	default:
@@ -98,32 +100,37 @@ func policyFromRows(rows []policyRow, err error) (Policy, error) {
 		}
 		return KindPolicy{Allowed: r.SharingAllowed, NewJobAudience: audience}
 	}
-	return Policy{Title: kindPolicy(Title), Logs: kindPolicy(Logs), Config: kindPolicy(Config)}, nil
+	return Policy{
+		Title: kindPolicy(Title), Logs: kindPolicy(Logs),
+		Config: kindPolicy(Config), Resources: kindPolicy(Resources),
+	}, nil
 }
 
 // UserPrivacy is a user's job privacy preferences.
 type UserPrivacy struct {
-	// ShareTitles and ShareLogs are live switches over all of the user's jobs.
-	ShareTitles, ShareLogs bool
-	// NewJobTitles and NewJobLogs are copied into the user's new jobs; nil is the cluster default.
-	NewJobTitles, NewJobLogs []string
+	// The sharing flags are live switches over all of the user's jobs.
+	ShareTitles, ShareLogs, ShareResources bool
+	// The new-job audiences are copied into the user's new jobs; nil is the cluster default.
+	NewJobTitles, NewJobLogs, NewJobResources []string
 }
 
 // userPrivacyRow is a row of user_job_privacy.
 type userPrivacyRow struct {
 	bun.BaseModel `bun:"table:user_job_privacy"`
 
-	UserID              model.UserID `bun:"user_id,pk"`
-	ShareTitles         bool         `bun:"share_titles"`
-	ShareLogs           bool         `bun:"share_logs"`
-	NewJobTitleAudience []string     `bun:"new_job_title_audience,array"`
-	NewJobLogsAudience  []string     `bun:"new_job_logs_audience,array"`
-	UpdatedAt           time.Time    `bun:"updated_at"`
+	UserID                  model.UserID `bun:"user_id,pk"`
+	ShareTitles             bool         `bun:"share_titles"`
+	ShareLogs               bool         `bun:"share_logs"`
+	ShareResources          bool         `bun:"share_resources"`
+	NewJobTitleAudience     []string     `bun:"new_job_title_audience,array"`
+	NewJobLogsAudience      []string     `bun:"new_job_logs_audience,array"`
+	NewJobResourcesAudience []string     `bun:"new_job_resources_audience,array"`
+	UpdatedAt               time.Time    `bun:"updated_at"`
 }
 
-// DefaultUserPrivacy are the preferences of a user without a row: both switches on and the
+// DefaultUserPrivacy are the preferences of a user without a row: all switches on and the
 // cluster default for new jobs.
-var DefaultUserPrivacy = UserPrivacy{ShareTitles: true, ShareLogs: true}
+var DefaultUserPrivacy = UserPrivacy{ShareTitles: true, ShareLogs: true, ShareResources: true}
 
 // ReadUserPrivacy reads a user's preferences. A user without a row has DefaultUserPrivacy. A
 // query error is Unavailable.
@@ -140,10 +147,12 @@ func ReadUserPrivacy(ctx context.Context, idb bun.IDB, userID model.UserID) (Use
 		return DefaultUserPrivacy, nil
 	}
 	return UserPrivacy{
-		ShareTitles:  rows[0].ShareTitles,
-		ShareLogs:    rows[0].ShareLogs,
-		NewJobTitles: rows[0].NewJobTitleAudience,
-		NewJobLogs:   rows[0].NewJobLogsAudience,
+		ShareTitles:     rows[0].ShareTitles,
+		ShareLogs:       rows[0].ShareLogs,
+		ShareResources:  rows[0].ShareResources,
+		NewJobTitles:    rows[0].NewJobTitleAudience,
+		NewJobLogs:      rows[0].NewJobLogsAudience,
+		NewJobResources: rows[0].NewJobResourcesAudience,
 	}, nil
 }
 
@@ -242,13 +251,13 @@ func WritePolicy(
 
 // UserPrivacyPatch is a change of a user's preferences. A nil field is kept.
 type UserPrivacyPatch struct {
-	ShareTitles, ShareLogs *bool
-	// NewJobTitles and NewJobLogs set the audience of new jobs: true is all users, false is the
+	ShareTitles, ShareLogs, ShareResources *bool
+	// The new-job audiences set the audience of new jobs: true is all users, false is the
 	// owner and admins only.
-	NewJobTitles, NewJobLogs *bool
-	// ResetNewJobTitles and ResetNewJobLogs return the audience of new jobs to the cluster
+	NewJobTitles, NewJobLogs, NewJobResources *bool
+	// The reset flags return the audience of new jobs to the cluster
 	// default. Each excludes the field above it.
-	ResetNewJobTitles, ResetNewJobLogs bool
+	ResetNewJobTitles, ResetNewJobLogs, ResetNewJobResources bool
 }
 
 // PatchUserPrivacy changes a user's preferences and returns them. A new-job audience of all users
@@ -265,6 +274,10 @@ func PatchUserPrivacy(
 		return UserPrivacy{}, status.Error(codes.InvalidArgument,
 			"new_job_logs and reset_new_job_logs are exclusive")
 	}
+	if patch.NewJobResources != nil && patch.ResetNewJobResources {
+		return UserPrivacy{}, status.Error(codes.InvalidArgument,
+			"new_job_resources and reset_new_job_resources are exclusive")
+	}
 	var out UserPrivacy
 	err := db.Bun().RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		p, err := readPolicyForShare(ctx, tx)
@@ -272,7 +285,7 @@ func PatchUserPrivacy(
 			return err
 		}
 		if err := requireAllowed(p, map[Kind]*bool{
-			Title: patch.NewJobTitles, Logs: patch.NewJobLogs,
+			Title: patch.NewJobTitles, Logs: patch.NewJobLogs, Resources: patch.NewJobResources,
 		}); err != nil {
 			return err
 		}
@@ -292,6 +305,9 @@ func PatchUserPrivacy(
 		if patch.ShareLogs != nil {
 			row.ShareLogs = *patch.ShareLogs
 		}
+		if patch.ShareResources != nil {
+			row.ShareResources = *patch.ShareResources
+		}
 		switch {
 		case patch.ResetNewJobTitles:
 			row.NewJobTitleAudience = nil
@@ -304,20 +320,28 @@ func PatchUserPrivacy(
 		case patch.NewJobLogs != nil:
 			row.NewJobLogsAudience = Audience(*patch.NewJobLogs)
 		}
+		switch {
+		case patch.ResetNewJobResources:
+			row.NewJobResourcesAudience = nil
+		case patch.NewJobResources != nil:
+			row.NewJobResourcesAudience = Audience(*patch.NewJobResources)
+		}
 		if _, err := tx.NewRaw(`UPDATE user_job_privacy SET
-				share_titles = ?, share_logs = ?,
-				new_job_title_audience = ?, new_job_logs_audience = ?, updated_at = NOW()
+				share_titles = ?, share_logs = ?, share_resources = ?,
+				new_job_title_audience = ?, new_job_logs_audience = ?, new_job_resources_audience = ?, updated_at = NOW()
 			WHERE user_id = ?`,
-			row.ShareTitles, row.ShareLogs,
+			row.ShareTitles, row.ShareLogs, row.ShareResources,
 			pgdialect.Array(row.NewJobTitleAudience), pgdialect.Array(row.NewJobLogsAudience),
-			userID).Exec(ctx); err != nil {
+			pgdialect.Array(row.NewJobResourcesAudience), userID).Exec(ctx); err != nil {
 			return fmt.Errorf("writing job privacy preferences: %w", err)
 		}
 		out = UserPrivacy{
-			ShareTitles:  row.ShareTitles,
-			ShareLogs:    row.ShareLogs,
-			NewJobTitles: row.NewJobTitleAudience,
-			NewJobLogs:   row.NewJobLogsAudience,
+			ShareTitles:     row.ShareTitles,
+			ShareLogs:       row.ShareLogs,
+			ShareResources:  row.ShareResources,
+			NewJobTitles:    row.NewJobTitleAudience,
+			NewJobLogs:      row.NewJobLogsAudience,
+			NewJobResources: row.NewJobResourcesAudience,
 		}
 		return nil
 	})
@@ -330,9 +354,11 @@ func PatchUserPrivacy(
 // Proto is the API representation of the preferences.
 func (u UserPrivacy) Proto() *jobv1.UserJobPrivacy {
 	return &jobv1.UserJobPrivacy{
-		ShareTitles:  u.ShareTitles,
-		ShareLogs:    u.ShareLogs,
-		NewJobTitles: AudienceProto(u.NewJobTitles),
-		NewJobLogs:   AudienceProto(u.NewJobLogs),
+		ShareTitles:     u.ShareTitles,
+		ShareLogs:       u.ShareLogs,
+		ShareResources:  u.ShareResources,
+		NewJobTitles:    AudienceProto(u.NewJobTitles),
+		NewJobLogs:      AudienceProto(u.NewJobLogs),
+		NewJobResources: AudienceProto(u.NewJobResources),
 	}
 }

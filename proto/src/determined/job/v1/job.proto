@@ -231,6 +231,8 @@ enum JobContentKind {
   JOB_CONTENT_KIND_LOGS = 2;
   // The job's config.
   JOB_CONTENT_KIND_CONFIG = 3;
+  // Task resource measurements and their allocation list.
+  JOB_CONTENT_KIND_RESOURCES = 4;
 }
 
 // Who may read a kind of a job's content besides its owner and admins. Empty
@@ -245,7 +247,13 @@ message JobAudience {
 message JobCapabilities {
   option (grpc.gateway.protoc_gen_swagger.options.openapiv2_schema) = {
     json_schema: {
-      required: [ "view_title", "view_logs", "view_config", "manage_sharing" ]
+      required: [
+        "view_title",
+        "view_logs",
+        "view_config",
+        "manage_sharing",
+        "view_resources"
+      ]
     }
   };
   // The user may read the job's name, description, labels and notes.
@@ -256,6 +264,8 @@ message JobCapabilities {
   bool view_config = 3;
   // The user may change the job's sharing.
   bool manage_sharing = 4;
+  // The user may view the Resources dashboard.
+  bool view_resources = 5;
 }
 
 // A job's own sharing. An unset audience is a job created before job privacy:
@@ -271,6 +281,8 @@ message JobSharing {
   optional int32 updated_by = 4;
   // When the job's sharing was last changed.
   google.protobuf.Timestamp updated_at = 5;
+  // Who may view the Resources dashboard.
+  JobAudience resources = 6;
 }
 
 // The cluster policy for one kind of job content.
@@ -289,7 +301,9 @@ message JobPrivacyRule {
 // A user's job privacy preferences.
 message UserJobPrivacy {
   option (grpc.gateway.protoc_gen_swagger.options.openapiv2_schema) = {
-    json_schema: { required: [ "share_titles", "share_logs" ] }
+    json_schema: {
+      required: [ "share_titles", "share_logs", "share_resources" ]
+    }
   };
   // Whether the titles of the user's jobs are shared.
   bool share_titles = 1;
@@ -299,4 +313,8 @@ message UserJobPrivacy {
   JobAudience new_job_titles = 3;
   // The logs audience of the user's new jobs. Unset: the cluster default.
   JobAudience new_job_logs = 4;
+  // Whether the user's jobs can share resource measurements.
+  bool share_resources = 5;
+  // The resources audience of new jobs. Unset uses the cluster default.
+  JobAudience new_job_resources = 6;
 }

@@ -12,17 +12,17 @@ type JobFacts struct {
 	OwnerID *model.UserID
 	// Exists is false when the job has no jobs row.
 	Exists bool
-	// Title, Logs and Config are the job's audiences; nil (NULL) is a job created before job
+	// Title, Logs, Config and Resources are the job's audiences; nil (NULL) is a job created before job
 	// privacy.
-	Title, Logs, Config []string
-	// ShareTitles and ShareLogs are the owner's switches, true when the owner has no row.
-	ShareTitles, ShareLogs bool
+	Title, Logs, Config, Resources []string
+	// ShareTitles and the other sharing flags are the owner's switches, true when the owner has no row.
+	ShareTitles, ShareLogs, ShareResources bool
 }
 
 // Effective is the rule: what the viewer may do with the job's content. Admins and the owner may
 // do everything. Anyone else reads a kind when the policy allows sharing it, the owner's switch is
-// on (titles and logs) and the job's audience is NULL or includes all authenticated users; logs
-// and config also need the title. A job without a jobs row is hidden from non-admins.
+// on (titles, logs and resources) and the job's audience is NULL or includes all authenticated users.
+// Logs, resources and config also need the title. A job without a jobs row is hidden from non-admins.
 //
 // SQL is the same rule for queries; the two are kept equal by test.
 func Effective(v Viewer, j JobFacts, p Policy) Caps {
@@ -38,7 +38,8 @@ func Effective(v Viewer, j JobFacts, p Policy) Caps {
 	t := p.Title.Allowed && j.ShareTitles && open(j.Title)
 	l := t && p.Logs.Allowed && j.ShareLogs && open(j.Logs)
 	c := t && p.Config.Allowed && open(j.Config)
-	return Caps{ViewTitle: t, ViewLogs: l, ViewConfig: c}
+	r := t && p.Resources.Allowed && j.ShareResources && open(j.Resources)
+	return Caps{ViewTitle: t, ViewLogs: l, ViewConfig: c, ViewResources: r}
 }
 
 // open reports whether an audience includes all authenticated users. NULL is a job created before

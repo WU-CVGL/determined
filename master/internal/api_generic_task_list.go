@@ -44,22 +44,26 @@ type genericTaskListRow struct {
 	Spec         *tasks.GenericTaskSpec `bun:"generic_task_spec"`
 
 	// The job's audiences and its owner's switches, for job privacy.
-	TitleAudience  []string `bun:"title_audience,array"`
-	LogsAudience   []string `bun:"logs_audience,array"`
-	ConfigAudience []string `bun:"config_audience,array"`
-	ShareTitles    bool     `bun:"share_titles"`
-	ShareLogs      bool     `bun:"share_logs"`
+	TitleAudience     []string `bun:"title_audience,array"`
+	LogsAudience      []string `bun:"logs_audience,array"`
+	ResourcesAudience []string `bun:"resources_audience,array"`
+	ConfigAudience    []string `bun:"config_audience,array"`
+	ShareTitles       bool     `bun:"share_titles"`
+	ShareLogs         bool     `bun:"share_logs"`
+	ShareResources    bool     `bun:"share_resources"`
 }
 
 // privacyFacts are the job privacy facts of the row's job, which the list joins.
 func (row genericTaskListRow) privacyFacts() jobprivacy.JobFacts {
 	f := jobprivacy.JobFacts{
-		Exists:      true,
-		Title:       row.TitleAudience,
-		Logs:        row.LogsAudience,
-		Config:      row.ConfigAudience,
-		ShareTitles: row.ShareTitles,
-		ShareLogs:   row.ShareLogs,
+		Exists:         true,
+		Title:          row.TitleAudience,
+		Logs:           row.LogsAudience,
+		Resources:      row.ResourcesAudience,
+		Config:         row.ConfigAudience,
+		ShareTitles:    row.ShareTitles,
+		ShareLogs:      row.ShareLogs,
+		ShareResources: row.ShareResources,
 	}
 	if row.JobID != nil {
 		f.JobID = *row.JobID
@@ -121,10 +125,11 @@ func (a *apiServer) GetGenericTasks(
 		ColumnExpr("t.parent_id, t.forked_from, t.no_pause").
 		ColumnExpr("j.owner_id, u.username, u.display_name").
 		ColumnExpr("cs.allocation_id, cs.generic_task_spec").
-		ColumnExpr("j.title_audience, j.logs_audience, j.config_audience").
-		// An owner without a preference row has both switches on.
+		ColumnExpr("j.title_audience, j.logs_audience, j.config_audience, j.resources_audience").
+		// An owner without a preference row has all switches on.
 		ColumnExpr("COALESCE(pu.share_titles, TRUE) AS share_titles").
 		ColumnExpr("COALESCE(pu.share_logs, TRUE) AS share_logs").
+		ColumnExpr("COALESCE(pu.share_resources, TRUE) AS share_resources").
 		Join("JOIN jobs AS j ON j.job_id = t.job_id").
 		Join("LEFT JOIN users AS u ON u.id = j.owner_id").
 		Join("LEFT JOIN user_job_privacy AS pu ON pu.user_id = j.owner_id").

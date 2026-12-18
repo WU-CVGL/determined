@@ -211,11 +211,11 @@ To revert to default settings:
  Sharing Job Content
 *********************
 
-Who besides a job's owner and administrators may read the job's title, logs and config is set in
-three places:
+Who besides a job's owner and administrators may read the job's title, logs, config and resource
+charts is set in three places:
 
--  **Job Privacy** in the user settings: whether your titles and logs are shared, and the default
-   for your new jobs.
+-  **Job Privacy** in the user settings: whether your titles, logs and resource charts are
+   shared, and the defaults for your new jobs.
 -  **Sharing** in a job's action menu: the job's own sharing.
 -  The **Job Privacy** tab of Admin Settings, for administrators: which of them may be shared, and
    the default for new jobs.

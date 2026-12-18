@@ -542,6 +542,7 @@ describe('runRows', () => {
       manageSharing: false,
       viewConfig: false,
       viewLogs: false,
+      viewResources: false,
       viewTitle: false,
     };
     const shellId = '1a2b3c4d-0000-4000-8000-000000000000';

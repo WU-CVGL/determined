@@ -10,8 +10,8 @@ import (
 )
 
 // The audiences a new job is stamped with, one SQL expression per content kind of job privacy.
-// The title and logs expressions take the job's owner ID as their only parameter. A kind that the
-// cluster policy allows gets the owner's new-job audience (titles and logs only) or else the
+// The title, logs and resources expressions take the job's owner ID as their only parameter. A kind that the
+// cluster policy allows gets the owner's new-job audience (titles, logs and resources) or else the
 // policy's; a kind that the policy forbids, or whose policy row is missing, gets {}, so a later
 // allow does not publish it. An ownerless job has no preference row and takes the policy's
 // audience.
@@ -27,6 +27,12 @@ const (
 		THEN COALESCE(
 			(SELECT new_job_logs_audience FROM user_job_privacy WHERE user_id = ?),
 			(SELECT new_job_audience FROM job_privacy_policy WHERE kind = 'logs'))
+		ELSE '{}'::text[] END`
+	stampResourcesAudience = `CASE
+		WHEN COALESCE((SELECT sharing_allowed FROM job_privacy_policy WHERE kind = 'resources'), FALSE)
+		THEN COALESCE(
+			(SELECT new_job_resources_audience FROM user_job_privacy WHERE user_id = ?),
+			(SELECT new_job_audience FROM job_privacy_policy WHERE kind = 'resources'))
 		ELSE '{}'::text[] END`
 	// The config has no owner preference.
 	stampConfigAudience = `CASE
@@ -49,8 +55,9 @@ func AddJobTx(ctx context.Context, idb bun.IDB, j *model.Job) error {
 		ExcludeColumn("sharing_updated_by", "sharing_updated_at").
 		Value("title_audience", stampTitleAudience, j.OwnerID).
 		Value("logs_audience", stampLogsAudience, j.OwnerID).
+		Value("resources_audience", stampResourcesAudience, j.OwnerID).
 		Value("config_audience", stampConfigAudience).
-		Returning("title_audience, logs_audience, config_audience").
+		Returning("title_audience, logs_audience, config_audience, resources_audience").
 		Exec(ctx); err != nil {
 		return fmt.Errorf("adding job: %w", err)
 	}

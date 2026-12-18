@@ -14,7 +14,7 @@ import { paths } from 'routes/utils';
 import { GenericTask, ValueOf } from 'types';
 import { copyToClipboard } from 'utils/dom';
 import handleError, { ErrorLevel, ErrorType } from 'utils/error';
-import { jobDisplayName } from 'utils/jobPrivacy';
+import { jobDisplayName, resourcesHidden } from 'utils/jobPrivacy';
 
 export const GenericTaskAction = {
   CopyTaskID: 'Copy Task ID',
@@ -77,7 +77,7 @@ const GenericTaskActionDropdown: React.FC<Props> = ({
 
   const menuItems: MenuItem[] = useMemo(() => {
     const items: MenuItem[] = [{ key: GenericTaskAction.ViewLogs, label: 'View Logs' }];
-    if (resourcesEnabled) {
+    if (resourcesEnabled && !resourcesHidden(task.capabilities)) {
       items.push({ key: GenericTaskAction.ViewResources, label: 'View Resources' });
     }
     items.push({ key: GenericTaskAction.CopyTaskID, label: 'Copy Task ID' });
@@ -107,7 +107,7 @@ const GenericTaskActionDropdown: React.FC<Props> = ({
     isUnpauseRetry,
     onManageJob,
     resourcesEnabled,
-    task.capabilities?.manageSharing,
+    task.capabilities,
   ]);
 
   const handleDropdown = async (key: string) => {

@@ -55,6 +55,7 @@ const capabilities = (viewLogs: boolean) => ({
   manageSharing: false,
   viewConfig: true,
   viewLogs,
+  viewResources: viewLogs,
   viewTitle: true,
 });
 
@@ -107,6 +108,7 @@ describe('TrialDetailsLogs', () => {
                   manageSharing: false,
                   viewConfig: true,
                   viewLogs: false,
+                  viewResources: false,
                   viewTitle: true,
                 },
               }}

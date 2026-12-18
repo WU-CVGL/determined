@@ -1,12 +1,13 @@
 # Job privacy
 
-Job privacy decides who besides a job's owner may read three kinds of a job's
+Job privacy decides who besides a job's owner may read four kinds of a job's
 content:
 
 - the **title**: the name, description, labels, and notes;
 - the **logs**: the task logs, including startup and system logs, following,
   searching, log fields, and downloads;
 - the **config**.
+- **Resources**, the task's CPU, memory and GPU charts and their allocation list.
 
 A job's owner and administrators always read all of it. Everything else about a
 job is visible to every user who may view it: its existence, ID, type, owner,
@@ -16,18 +17,21 @@ narrows the existing basic or RBAC checks; it never grants access.
 Administrators are the users who may update the master configuration, which
 with basic authorization means `admin` is set.
 
-Everything is shared by default.
+On a fresh installation, all four kinds are shared by default. The upgrade
+copies the Logs policy, user preferences and existing job audiences to
+Resources once. A job with shared logs can therefore expose historical
+resource measurements after the upgrade. Later changes to Logs and Resources
+are independent.
 
 ## The rule
 
 Another user reads a kind of a job's content when all of these hold:
 
 - The cluster policy allows sharing the kind.
-- The owner shares it: the owner's switch for titles or for logs is on. There
+- The owner shares it: the owner's switch for titles, logs or resources is on. There
   is no switch for configs.
 - The job's own audience for the kind is all users.
-- For the logs and the config, the title is readable too, because system log
-  lines and the config carry the job's name.
+- Logs, config and resources also require a readable title.
 
 The policy and the switches apply to every job when it is read, so turning one
 off hides the content of the jobs created before as well. A job's own audiences
@@ -51,17 +55,17 @@ a record is readable only by administrators.
 
 ## Settings
 
-- **Policy**: administrators allow or forbid sharing of titles, logs, and
+- **Policy**: administrators allow or forbid sharing of titles, logs, resources and
   configs, and set each kind's audience for new jobs: all users, or the owner
   and administrators. Every user may read the policy. In the WebUI, it is the
   **Job Privacy** tab of Admin Settings.
-- **User switches**: each user turns sharing of their titles and of their logs
-  on or off, and may set the audience of titles and of logs for their new jobs;
-  without one, new jobs take the cluster's default. Setting all users for a kind
+- **User switches**: each user can turn sharing of titles, logs and resources
+  on or off and choose a default audience for each kind on new jobs.
+  Without one, new jobs take the cluster's default. Setting all users for a kind
   that the policy forbids is refused. In the WebUI, it is the **Job Privacy**
   section of the user settings.
 - **Job sharing**: a job's owner and administrators set the job's title, logs,
-  and config audiences. Setting all users for a kind that the policy forbids is
+  resources and config audiences. Setting all users for a kind that the policy forbids is
   refused. The job records who changed its sharing and when. In the WebUI, it
   is the **Sharing** item of the job's action menu.
 
@@ -76,6 +80,8 @@ a record is readable only by administrators.
   task log: the exit reasons of allocations, the exit statuses of commands and
   shells, and the error messages of resource failures are empty. States,
   failure types, exit codes, resources, and times stay.
+- Hidden resource charts and their allocation list return HTTP 404. Ordinary
+  scheduling records in `GetTask` and `GetAllocation` keep their existing permissions.
 - A hidden config is left out of a job's details, and a generic task's config
   is refused with `config not shared`, also as the parent of a fork. Experiment
   lists keep only `resources.slots_per_trial` and `resources.resource_pool` of
@@ -83,7 +89,7 @@ a record is readable only by administrators.
   `checkpoint_storage`.
 - Experiments, runs, commands, shells, generic tasks, jobs in the queue, and
   tasks carry `capabilities` in lists and details: `viewTitle`, `viewLogs`,
-  `viewConfig`, and `manageSharing`.
+  `viewConfig`, `viewResources` and `manageSharing`.
 - The WebUI shows a job whose title is hidden by its type and ID, such as
   `Experiment 12`, and shows `Logs not shared` or `Config not shared` in place
   of hidden logs or a hidden config.
@@ -97,7 +103,7 @@ a record is readable only by administrators.
   read, they get neither. Global webhooks, which administrators create, get
   everything.
 
-Metrics, hyperparameters, TensorBoard sources, and checkpoint files are not
+Training metrics, hyperparameters, TensorBoard sources, and checkpoint files are not
 covered and stay visible to every user who may view the job.
 
 ## Changes
@@ -148,15 +154,18 @@ the owner and administrators. A policy update names every kind once:
      "newJobAudience": {"allUsers": true}},
     {"kind": "JOB_CONTENT_KIND_LOGS", "sharingAllowed": true,
      "newJobAudience": {"allUsers": false}},
+    {"kind": "JOB_CONTENT_KIND_RESOURCES", "sharingAllowed": true,
+     "newJobAudience": {"allUsers": true}},
     {"kind": "JOB_CONTENT_KIND_CONFIG", "sharingAllowed": false,
      "newJobAudience": {"allUsers": false}}
   ]
 }
 ```
 
-A user update sets `shareTitles`, `shareLogs`, `newJobTitles`, and
-`newJobLogs`, or `resetNewJobTitles` and `resetNewJobLogs` to return to the
-cluster's default. A job sharing update sets `title`, `logs`, and `config`.
+A user update sets `shareTitles`, `shareLogs` or `shareResources`. For each
+switch, set a default such as `newJobResources` or use `resetNewJobResources`
+to return to the cluster default. A job sharing update sets `title`, `logs`,
+`config` or `resources`.
 Fields left out stay as they are.
 
 ## Error messages
@@ -165,11 +174,11 @@ Fields left out stay as they are.
   `only admins set the job privacy policy`, and
   `only the job's owner and admins manage its sharing`.
 - `FailedPrecondition` (`400`): `sharing of <kind> is forbidden`, where
-  `<kind>` is `title`, `logs`, or `config`.
+  `<kind>` is `title`, `logs`, `resources` or `config`.
 - `InvalidArgument` (`400`): a policy update without exactly one rule per kind
   or with a rule that has no `newJobAudience`, or a user update that both sets
   and resets the same default.
-- `NotFound` (`404`): an unknown job.
+- `NotFound` (`404`): an unknown job or unavailable task resources.
 - `Unavailable` (`503`): `could not read the job privacy policy: <error>; try
   again`, `could not read job privacy preferences: <error>; try again`, and
   `could not read job privacy: <error>; try again`. Job privacy is never

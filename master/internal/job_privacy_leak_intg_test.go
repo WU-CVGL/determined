@@ -245,7 +245,7 @@ func TestJobPrivacyExperimentReadPaths(t *testing.T) {
 					require.Equal(t, "c-shared", e.Name)
 					requireResourcesOnly(t, e.Config, "config hidden") //nolint:staticcheck
 					require.Equal(t,
-						&jobv1.JobCapabilities{ViewTitle: true, ViewLogs: true}, e.Capabilities)
+						&jobv1.JobCapabilities{ViewTitle: true, ViewResources: true, ViewLogs: true}, e.Capabilities)
 				default:
 					require.NotEmpty(t, e.Name)
 					require.Contains(t, structKeys(e.Config), "searcher") //nolint:staticcheck
@@ -281,7 +281,7 @@ func TestJobPrivacyExperimentReadPaths(t *testing.T) {
 					require.Equal(t, "shared-desc", e.Description)
 					requireResourcesOnly(t, e.Config, "search config hidden") //nolint:staticcheck
 					require.Equal(t,
-						&jobv1.JobCapabilities{ViewTitle: true, ViewLogs: true}, e.Capabilities)
+						&jobv1.JobCapabilities{ViewTitle: true, ViewResources: true, ViewLogs: true}, e.Capabilities)
 				default:
 					require.NotEmpty(t, e.Name)
 					require.NotEmpty(t, e.Labels)

@@ -62,9 +62,9 @@ func TestJobPrivacyGetTaskCapabilities(t *testing.T) {
 	shareJob(ownerCtx, t, api, shell.Shell.JobId, false, false, false)
 
 	all := &jobv1.JobCapabilities{
-		ViewTitle: true, ViewLogs: true, ViewConfig: true, ManageSharing: true,
+		ViewTitle: true, ViewResources: true, ViewLogs: true, ViewConfig: true, ManageSharing: true,
 	}
-	shared := &jobv1.JobCapabilities{ViewTitle: true, ViewLogs: true, ViewConfig: true}
+	shared := &jobv1.JobCapabilities{ViewTitle: true, ViewResources: true, ViewLogs: true, ViewConfig: true}
 	hidden := &jobv1.JobCapabilities{}
 	requireCaps := func(t *testing.T, want, got *jobv1.JobCapabilities, msg string) {
 		t.Helper()
@@ -130,7 +130,7 @@ func TestJobPrivacyGetTaskCapabilities(t *testing.T) {
 		other  *jobv1.JobCapabilities
 	}{
 		{false, hidden},
-		{true, &jobv1.JobCapabilities{ViewTitle: true, ViewLogs: true}},
+		{true, &jobv1.JobCapabilities{ViewTitle: true, ViewResources: true, ViewLogs: true}},
 		{false, hidden},
 	} {
 		shareJob(ownerCtx, t, api, shell.Shell.JobId, step.shared, step.shared, false)

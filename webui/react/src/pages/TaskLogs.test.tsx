@@ -49,6 +49,7 @@ const withLogs = (viewLogs: boolean): JobCapabilities => ({
   manageSharing: false,
   viewConfig: false,
   viewLogs,
+  viewResources: viewLogs,
   viewTitle: true,
 });
 

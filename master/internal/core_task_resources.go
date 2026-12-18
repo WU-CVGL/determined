@@ -141,10 +141,10 @@ func (m *Master) taskResourceDependencies() taskResourceDependencies {
 				return err
 			}
 			viewer, err := jobprivacy.NewViewer(ctx, user)
-			if err != nil || viewer.Admin {
+			if err != nil {
 				return err
 			}
-			return jobprivacy.RequireTaskOwner(ctx, viewer.ID, model.TaskID(taskID))
+			return jobprivacy.RequireTask(ctx, viewer, model.TaskID(taskID), jobprivacy.Resources)
 		},
 		allocationBelongs: func(ctx context.Context, taskID, allocationID string) (bool, error) {
 			return db.Bun().NewSelect().Table("allocations").

@@ -168,6 +168,20 @@ describe('GenericTaskActionDropdown', () => {
       },
     );
 
+    it('hides Resources when only logs are shared', async () => {
+      await openMenu({
+        capabilities: {
+          manageSharing: false,
+          viewConfig: false,
+          viewLogs: true,
+          viewResources: false,
+          viewTitle: true,
+        },
+        userId: 5,
+      });
+      expect(menuLabels()).toEqual(['View Logs', 'Copy Task ID']);
+    });
+
     it('offers no controls without permission to control the task', async () => {
       mocks.canModify = false;
       await openMenu();
@@ -226,6 +240,7 @@ describe('GenericTaskActionDropdown', () => {
       manageSharing: true,
       viewConfig: true,
       viewLogs: true,
+      viewResources: true,
       viewTitle: true,
     };
 

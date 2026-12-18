@@ -174,7 +174,13 @@ describe('CodeViewer', () => {
     setup({
       experiment: {
         ...experimentMock,
-        capabilities: { manageSharing: false, viewConfig: false, viewLogs: true, viewTitle: true },
+        capabilities: {
+          manageSharing: false,
+          viewConfig: false,
+          viewLogs: true,
+          viewResources: true,
+          viewTitle: true,
+        },
         config: undefined,
         configRaw: undefined,
         originalConfig: undefined,
@@ -201,6 +207,7 @@ describe('CodeViewer', () => {
                     manageSharing: false,
                     viewConfig: false,
                     viewLogs: true,
+                    viewResources: true,
                     viewTitle: true,
                   },
                   configRaw: undefined,

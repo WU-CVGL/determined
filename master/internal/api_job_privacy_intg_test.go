@@ -37,7 +37,7 @@ func lockJobPrivacyPolicy(t *testing.T) {
 		_, err := db.Bun().NewRaw(`INSERT INTO job_privacy_policy
 			(kind, sharing_allowed, new_job_audience) VALUES
 			('title', TRUE, '{authenticated}'), ('logs', TRUE, '{authenticated}'),
-			('config', TRUE, '{authenticated}')
+			('config', TRUE, '{authenticated}'), ('resources', TRUE, '{authenticated}')
 			ON CONFLICT (kind) DO UPDATE SET sharing_allowed = TRUE,
 				new_job_audience = '{authenticated}', updated_by = NULL`).
 			Exec(context.Background())
@@ -76,9 +76,10 @@ func TestJobPrivacyPolicyRPCs(t *testing.T) {
 	other := addGCTestOwner(t)
 	otherCtx := userContext(t, other)
 	const (
-		title  = jobv1.JobContentKind_JOB_CONTENT_KIND_TITLE
-		logs   = jobv1.JobContentKind_JOB_CONTENT_KIND_LOGS
-		config = jobv1.JobContentKind_JOB_CONTENT_KIND_CONFIG
+		title     = jobv1.JobContentKind_JOB_CONTENT_KIND_TITLE
+		logs      = jobv1.JobContentKind_JOB_CONTENT_KIND_LOGS
+		config    = jobv1.JobContentKind_JOB_CONTENT_KIND_CONFIG
+		resources = jobv1.JobContentKind_JOB_CONTENT_KIND_RESOURCES
 	)
 
 	// Every user reads the policy, seeded public.
@@ -86,12 +87,12 @@ func TestJobPrivacyPolicyRPCs(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []*jobv1.JobPrivacyRule{
 		jobPrivacyRule(title, true, true), jobPrivacyRule(logs, true, true),
-		jobPrivacyRule(config, true, true),
+		jobPrivacyRule(config, true, true), jobPrivacyRule(resources, true, true),
 	}, got.Rules)
 
 	want := []*jobv1.JobPrivacyRule{
 		jobPrivacyRule(config, true, true), jobPrivacyRule(title, true, false),
-		jobPrivacyRule(logs, false, false),
+		jobPrivacyRule(logs, false, false), jobPrivacyRule(resources, true, true),
 	}
 	_, err = api.PutJobPrivacyPolicy(otherCtx, &apiv1.PutJobPrivacyPolicyRequest{Rules: want})
 	requireStatus(t, err, codes.PermissionDenied, "")
@@ -114,7 +115,7 @@ func TestJobPrivacyPolicyRPCs(t *testing.T) {
 
 	put, err := api.PutJobPrivacyPolicy(adminCtx, &apiv1.PutJobPrivacyPolicyRequest{Rules: want})
 	require.NoError(t, err)
-	stored := []*jobv1.JobPrivacyRule{want[1], want[2], want[0]}
+	stored := []*jobv1.JobPrivacyRule{want[1], want[2], want[0], want[3]}
 	require.Equal(t, stored, put.Rules)
 	got, err = api.GetJobPrivacyPolicy(otherCtx, &apiv1.GetJobPrivacyPolicyRequest{})
 	require.NoError(t, err)
@@ -123,7 +124,7 @@ func TestJobPrivacyPolicyRPCs(t *testing.T) {
 	var updatedBy []int
 	require.NoError(t, db.Bun().NewRaw(`SELECT updated_by FROM job_privacy_policy`).
 		Scan(adminCtx, &updatedBy))
-	require.Equal(t, []int{int(admin.ID), int(admin.ID), int(admin.ID)}, updatedBy)
+	require.Equal(t, []int{int(admin.ID), int(admin.ID), int(admin.ID), int(admin.ID)}, updatedBy)
 
 	// A missing row forbids its kind; writing the policy brings it back.
 	_, err = db.Bun().NewRaw(`DELETE FROM job_privacy_policy WHERE kind = 'config'`).Exec(adminCtx)
@@ -144,7 +145,7 @@ func TestMyJobPrivacyRPCs(t *testing.T) {
 
 	got, err := api.GetMyJobPrivacy(ctx, &apiv1.GetMyJobPrivacyRequest{})
 	require.NoError(t, err)
-	require.Equal(t, &jobv1.UserJobPrivacy{ShareTitles: true, ShareLogs: true}, got.Privacy)
+	require.Equal(t, &jobv1.UserJobPrivacy{ShareTitles: true, ShareResources: true, ShareLogs: true}, got.Privacy)
 
 	patched, err := api.PatchMyJobPrivacy(ctx, &apiv1.PatchMyJobPrivacyRequest{
 		ShareLogs:    ptrs.Ptr(false),
@@ -153,8 +154,8 @@ func TestMyJobPrivacyRPCs(t *testing.T) {
 	})
 	require.NoError(t, err)
 	want := &jobv1.UserJobPrivacy{
-		ShareTitles:  true,
-		ShareLogs:    false,
+		ShareTitles: true,
+		ShareLogs:   false, ShareResources: true,
 		NewJobTitles: &jobv1.JobAudience{AllUsers: false},
 		NewJobLogs:   &jobv1.JobAudience{AllUsers: true},
 	}
@@ -208,7 +209,7 @@ func TestMyJobPrivacyRPCs(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, &jobv1.UserJobPrivacy{
-		ShareTitles: true, ShareLogs: true, NewJobLogs: &jobv1.JobAudience{},
+		ShareTitles: true, ShareResources: true, ShareLogs: true, NewJobLogs: &jobv1.JobAudience{},
 	}, patched.Privacy)
 }
 
@@ -239,8 +240,8 @@ func TestJobSharingRPCs(t *testing.T) {
 
 	got, err := api.GetJobSharing(ownerCtx, &apiv1.GetJobSharingRequest{JobId: jobID.String()})
 	require.NoError(t, err)
-	require.Equal(t, &jobv1.JobSharing{Title: all, Logs: all, Config: all}, got.Sharing)
-	require.Len(t, got.Rules, 3)
+	require.Equal(t, &jobv1.JobSharing{Title: all, Logs: all, Config: all, Resources: all}, got.Sharing)
+	require.Len(t, got.Rules, 4)
 
 	patched, err := api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
 		JobId: jobID.String(), Logs: none,
@@ -380,7 +381,7 @@ func TestJobPrivacyCapabilities(t *testing.T) {
 	}
 
 	full := &jobv1.JobCapabilities{
-		ViewTitle: true, ViewLogs: true, ViewConfig: true, ManageSharing: true,
+		ViewTitle: true, ViewResources: true, ViewLogs: true, ViewConfig: true, ManageSharing: true,
 	}
 	for name, tc := range map[string]struct {
 		viewer model.User
@@ -388,7 +389,7 @@ func TestJobPrivacyCapabilities(t *testing.T) {
 	}{
 		"owner": {owner, full},
 		"admin": {admin, full},
-		"other": {other, &jobv1.JobCapabilities{ViewTitle: true, ViewConfig: true}},
+		"other": {other, &jobv1.JobCapabilities{ViewTitle: true, ViewResources: true, ViewConfig: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, want := userContext(t, tc.viewer), tc.want
