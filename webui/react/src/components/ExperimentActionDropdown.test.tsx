@@ -524,6 +524,58 @@ describe('ExperimentActionDropdown order', () => {
   });
 });
 
+describe('ExperimentActionDropdown Manage Job', () => {
+  beforeEach(allowEverything);
+
+  const renderWithManageJob = (state: RunState, onManageJob?: () => void) =>
+    render(
+      <UIProvider theme={DefaultTheme.Light}>
+        <ConfirmationProvider>
+          <ExperimentActionDropdown
+            experiment={{ ...experiment, archived: false, state }}
+            isContextMenu
+            makeOpen
+            onManageJob={onManageJob}>
+            <div />
+          </ExperimentActionDropdown>
+        </ConfirmationProvider>
+      </UIProvider>,
+    );
+
+  it('is offered after the changes of the experiment and before Stop and Kill when given', async () => {
+    const onManageJob = vi.fn();
+    renderWithManageJob(RunState.Running, onManageJob);
+    expect(menuLabels()).toEqual([
+      'View Logs',
+      'View Resources',
+      'View in TensorBoard',
+      'Copy Experiment ID',
+      'Pause',
+      'Edit',
+      'Move',
+      'Hyperparameter Search',
+      'Retain Logs',
+      'Manage Job',
+      'Stop',
+      'Kill',
+    ]);
+    expect(isDangerMenuItem('Manage Job')).toBe(false);
+    await user.click(screen.getByText('Manage Job'));
+    expect(onManageJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('is offered without the changes of the experiment when given', () => {
+    Object.values(mocks).forEach((mock) => mock.mockImplementation(() => false));
+    renderWithManageJob(RunState.Queued, vi.fn());
+    expect(menuLabels()).toEqual(['View Logs', 'Copy Experiment ID', 'Manage Job']);
+  });
+
+  it('is left out otherwise', () => {
+    renderWithManageJob(RunState.Running);
+    expect(menuLabels()).not.toContain('Manage Job');
+  });
+});
+
 describe('ExperimentActionDropdown View Logs', () => {
   beforeEach(() => {
     allowEverything();

@@ -29,15 +29,14 @@ import JobQueue from './JobQueue';
 const mocks = vi.hoisted(() => ({ jobs: [] as unknown[] }));
 
 vi.mock('services/api', () => ({
-  cancelExperiment: vi.fn(),
+  // The menus' lookups of the runs, which these tests leave running.
+  getExperiments: vi.fn(() => new Promise(() => undefined)),
+  getGenericTasks: vi.fn(() => new Promise(() => undefined)),
   getJobQ: vi.fn(() =>
     Promise.resolve({ jobs: mocks.jobs, pagination: { total: mocks.jobs.length } }),
   ),
   getTask: vi.fn(),
   getUsers: vi.fn(() => Promise.resolve({ pagination: {}, users: [] })),
-  killExperiment: vi.fn(),
-  killGenericTask: vi.fn(),
-  killTask: vi.fn(),
   updateUserSetting: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('hooks/usePermissions', () => {

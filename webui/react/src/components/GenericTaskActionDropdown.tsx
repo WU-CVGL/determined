@@ -19,6 +19,7 @@ import { jobDisplayName } from 'utils/jobPrivacy';
 export const GenericTaskAction = {
   CopyTaskID: 'Copy Task ID',
   Kill: 'Kill',
+  ManageJob: 'Manage Job',
   Pause: 'Pause',
   Sharing: 'Sharing',
   Unpause: 'Unpause',
@@ -33,18 +34,25 @@ interface Props {
   children?: React.ReactNode;
   /** Called after an action, to refresh the list. */
   onComplete?: () => void;
+  /** Offers "Manage Job" (the job queue's priority, weight and pool) when given. */
+  onManageJob?: () => void;
   task: GenericTask;
 }
 
 /**
  * The menu of a generic task in the generic task list, in the order of the task menu: viewing
- * first, then Copy Task ID, Sharing, Pause or Unpause, and the destructive Kill last, in red. Pause, Unpause
- * and Kill are offered as the task's page offers them, to the task's owner or an admin, and ask the
- * same confirmations (useGenericTaskActions). Kill kills the task and its descendants, as the
- * page's Kill does. In the generic task list, the two menus of a row share the task's running
- * action and failed unpause (GenericTaskActionStateContext).
+ * first, then Copy Task ID, Sharing, Pause or Unpause, Manage Job, and the destructive Kill last,
+ * in red. Pause, Unpause and Kill are offered as the task's page offers them, to the task's owner
+ * or an admin, and ask the same confirmations (useGenericTaskActions). Kill kills the task and its
+ * descendants, as the page's Kill does. In the generic task list, the two menus of a row share the
+ * task's running action and failed unpause (GenericTaskActionStateContext).
  */
-const GenericTaskActionDropdown: React.FC<Props> = ({ children, onComplete, task }: Props) => {
+const GenericTaskActionDropdown: React.FC<Props> = ({
+  children,
+  onComplete,
+  onManageJob,
+  task,
+}: Props) => {
   const { canModifyWorkspaceNSC } = usePermissions();
   const resourcesEnabled = useTaskResourcesEnabled();
   const navigate = useNavigate();
@@ -84,6 +92,9 @@ const GenericTaskActionDropdown: React.FC<Props> = ({ children, onComplete, task
         label: isUnpauseRetry ? 'Retry Unpause' : 'Unpause',
       });
     }
+    if (onManageJob) {
+      items.push({ key: GenericTaskAction.ManageJob, label: GenericTaskAction.ManageJob });
+    }
     if (canKill) {
       items.push({ danger: true, disabled: isBusy, key: GenericTaskAction.Kill, label: 'Kill' });
     }
@@ -94,6 +105,7 @@ const GenericTaskActionDropdown: React.FC<Props> = ({ children, onComplete, task
     canUnpause,
     isBusy,
     isUnpauseRetry,
+    onManageJob,
     resourcesEnabled,
     task.capabilities?.manageSharing,
   ]);
@@ -113,6 +125,9 @@ const GenericTaskActionDropdown: React.FC<Props> = ({ children, onComplete, task
           break;
         case GenericTaskAction.Sharing:
           sharing.open(task.jobId);
+          break;
+        case GenericTaskAction.ManageJob:
+          onManageJob?.();
           break;
         case GenericTaskAction.Pause:
           pause();

@@ -4,16 +4,27 @@ import {
   TableCurrentDataSource,
   TablePaginationConfig,
 } from 'antd/es/table/interface';
+import Button from 'hew/Button';
 import Icon from 'hew/Icon';
 import { useModal } from 'hew/Modal';
 import { DetError } from 'hew/utils/error';
 import { Loadable } from 'hew/utils/loadable';
 import _ from 'lodash';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
-import ActionDropdown, { Triggers } from 'components/ActionDropdown';
+import actionDropdownCss from 'components/ActionDropdown/ActionDropdown.module.scss';
+import ExperimentActionDropdown from 'components/ExperimentActionDropdown';
+import GenericTaskActionDropdown from 'components/GenericTaskActionDropdown';
 import Section from 'components/Section';
-import InteractiveTable, { ColumnDef } from 'components/Table/InteractiveTable';
+import InteractiveTable, { ColumnDef, ContextMenuProps } from 'components/Table/InteractiveTable';
 import SkeletonTable from 'components/Table/SkeletonTable';
 import {
   checkmarkRenderer,
@@ -23,13 +34,17 @@ import {
   userRenderer,
 } from 'components/Table/Table';
 import TaskActionDropdown from 'components/TaskActionDropdown';
+import { menuExperiment } from 'components/TaskDashboard/runRows';
 import { V1SchedulerTypeToLabel } from 'constants/states';
 import useFeature from 'hooks/useFeature';
+import {
+  GenericTaskActionStateContext,
+  useGenericTaskActionState,
+} from 'hooks/useGenericTaskActions';
 import { useLaunchAgain } from 'hooks/useLaunchAgain';
 import usePermissions from 'hooks/usePermissions';
 import usePolling from 'hooks/usePolling';
 import { useSettings } from 'hooks/useSettings';
-import useTaskResourcesEnabled from 'hooks/useTaskResourcesEnabled';
 import {
   columns as columnsFunc,
   JobGpus,
@@ -37,15 +52,7 @@ import {
   withGpusColumn,
   withStartedColumn,
 } from 'pages/JobQueue/JobQueue.table';
-import { paths } from 'routes/utils';
-import {
-  cancelExperiment,
-  getJobQ,
-  getTask,
-  killExperiment,
-  killGenericTask,
-  killTask,
-} from 'services/api';
+import { getExperiments, getGenericTasks, getJobQ, getTask } from 'services/api';
 import * as Api from 'services/api-ts-sdk';
 import userStore from 'stores/users';
 import {
@@ -54,10 +61,11 @@ import {
   CommandType,
   DetailedUser,
   FullJob,
+  GenericTask,
   Job,
-  JobAction,
   JobState,
   JobType,
+  ProjectExperiment,
   ResourcePool,
   TaskItem,
 } from 'types';
@@ -71,7 +79,6 @@ import {
 } from 'utils/job';
 import { titleHidden } from 'utils/jobPrivacy';
 import { useObservable } from 'utils/observable';
-import { routeToReactUrl } from 'utils/routes';
 import { numericSorter } from 'utils/sort';
 import { capitalize } from 'utils/string';
 import { getDisplayName } from 'utils/user';
@@ -97,12 +104,13 @@ const ALL_JOBS = 2 ** 31 - 1;
 
 /**
  * The task of a shell or command job, as the task action menu takes it:
- * the job has the task's ID, name, owner, workspace and pool, and the task's record has its state,
- * the state of its latest allocation (the master lists the open allocation first).
+ * the job has the task's ID, job ID, name, owner, workspace and pool, and the task's record has
+ * its state, the state of its latest allocation (the master lists the open allocation first).
  */
 const commandTaskFromJob = (job: FullJob, type: CommandType, task: TaskItem): CommandTask => ({
   capabilities: job.capabilities,
   id: job.entityId,
+  jobId: job.jobId,
   name: titleHidden(job.capabilities) ? undefined : job.name,
   resourcePool: job.resourcePool,
   startTime: task.startTime,
@@ -112,18 +120,80 @@ const commandTaskFromJob = (job: FullJob, type: CommandType, task: TaskItem): Co
   workspaceId: job.workspaceId,
 });
 
+/** The kinds of jobs whose rows have the menu of their row on the Jobs page. */
+type MenuKind = 'command' | 'experiment' | 'generic';
+
+const menuKind = (job: FullJob): MenuKind | undefined => {
+  if (jobTypeToCommandType(job.type)) return 'command';
+  if (job.type === JobType.EXPERIMENT) return 'experiment';
+  if (job.type === JobType.GENERIC) return 'generic';
+  return undefined;
+};
+
+const noIds = (): Record<MenuKind, Set<string>> => ({
+  command: new Set(),
+  experiment: new Set(),
+  generic: new Set(),
+});
+
+/** The entries of `prev` whose IDs are in `ids`: `prev` itself if they all are. */
+function keepIds<T>(prev: Record<string, T>, ids: Set<string>): Record<string, T> {
+  const kept = _.pickBy(prev, (_value, id) => ids.has(id));
+  return _.size(kept) === _.size(prev) ? prev : kept;
+}
+
+/** The entries whose IDs are in `ids`: those of the jobs still on the page. */
+function onlyIds<T>(ids: Set<string>, entries: [string, T][]): Record<string, T> {
+  return Object.fromEntries(entries.filter(([id]) => ids.has(id)));
+}
+
+/** `prev` with the loaded entries: `prev` itself if nothing changed. */
+function withLoaded<T>(prev: Record<string, T>, loaded: Record<string, T>): Record<string, T> {
+  const next = { ...prev, ...loaded };
+  return _.isEqual(next, prev) ? prev : next;
+}
+
+type RenderMenu = (
+  job: Job,
+  contextMenu?: Omit<ContextMenuProps<Job>, 'record'>,
+) => React.ReactNode;
+
+/**
+ * The menu of a row on a right click. The page's menus come from a context, so that the component
+ * stays the same and the rows are not mounted again when the menus change.
+ */
+const RowMenuContext = createContext<RenderMenu | undefined>(undefined);
+const RowContextMenu: React.FC<ContextMenuProps<Job>> = ({ record, ...contextMenu }) => {
+  const renderMenu = useContext(RowMenuContext);
+  return <>{renderMenu ? renderMenu(record, contextMenu) : contextMenu.children}</>;
+};
+
+/** The button of a row's menu until the menu is loaded: disabled, in the menu button's place. */
+const LoadingActionMenu: React.FC = () => (
+  <div className={actionDropdownCss.base}>
+    <Button
+      disabled
+      icon={<Icon name="overflow-vertical" size="small" title="Action menu" />}
+      type="text"
+    />
+  </div>
+);
+
 const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight }) => {
-  const resourcesEnabled = useTaskResourcesEnabled();
   const { canModifyExperiment, canModifyWorkspaceNSC } = usePermissions();
   const loadableUsers = useObservable(useMemo(() => userStore.getUsers(), []));
   const users = useMemo(() => Loadable.getOrElse([], loadableUsers), [loadableUsers]);
   const [managingJob, setManagingJob] = useState<Job>();
   const [jobs, setJobs] = useState<Job[]>([]);
-  // The shells and commands among the jobs on the page, by task ID.
+  // What the menus of the jobs on the page take, by the job's task or experiment ID: the task of
+  // a shell or command, the experiment, and the generic task.
   const [commandTasks, setCommandTasks] = useState<Record<string, CommandTask>>({});
-  // The task IDs on the page, and those being looked up: one lookup per task at a time.
-  const pageTaskIds = useRef<Set<string>>(new Set());
-  const taskLookups = useRef<Set<string>>(new Set());
+  const [experiments, setExperiments] = useState<Record<string, ProjectExperiment>>({});
+  const [genericTasks, setGenericTasks] = useState<Record<string, GenericTask>>({});
+  // The IDs on the page, and those being looked up: one lookup per row at a time.
+  const pageIds = useRef(noIds());
+  const lookups = useRef(noIds());
+  const genericTaskActionState = useGenericTaskActionState();
   const isMounted = useRef(true);
   const [total, setTotal] = useState(0);
   const [canceler] = useState(new AbortController());
@@ -172,49 +242,94 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
   }, []);
 
   /**
-   * The task action menu of a shell or command needs the task's state,
-   * which its job does not have. Each such job on the page is looked up by its task ID on every
-   * poll (unless its last lookup is still running), on its own: a failed lookup leaves the other
-   * rows alone, and the jobs table does not wait for the lookups. A job whose task has not been
-   * loaded yet, or whose lookup failed, keeps the job menu; a failed refresh keeps the copy
-   * loaded before.
-   *
-   * The lookup reads the task's record (GET /api/v1/tasks/{id}), which has no credentials. The
-   * shell API returns the shell's private key to its owner or an admin, and logs an admin's read,
-   * so it is not polled for a menu.
+   * Each job on the page gets the menu of its row on the Jobs page, which needs more than the job
+   * has. On every poll the jobs on the page are looked up, but those whose last lookup is still
+   * running, and the jobs table does not wait for the lookups:
+   * - A shell or command by its task's record (GET /api/v1/tasks/{id}), for the task's state, one
+   *   request per job. The record has no credentials. The shell API returns the shell's private
+   *   key to its owner or an admin, and logs an admin's read, so it is not polled for a menu.
+   * - The experiments in one request, and the generic tasks in another, by their IDs, from the
+   *   list APIs the Jobs page lists them with.
+   * A failed lookup leaves the other rows alone; a failed list request leaves the rows of its kind
+   * alone. A job not loaded yet, or whose lookup failed, keeps the job menu; a failed refresh keeps
+   * the copy loaded before. Jobs that left the page are forgotten.
    */
-  const refreshCommandTasks = useCallback((jobs: Job[]) => {
-    const lookups = jobs.flatMap((job) => {
-      if (!('entityId' in job) || !job.entityId) return [];
+  const refreshRowMenus = useCallback((jobs: Job[]) => {
+    const onPage = noIds();
+    const commandJobs: { job: FullJob; type: CommandType }[] = [];
+    jobs.forEach((job) => {
+      if (!('entityId' in job) || !job.entityId) return;
+      const kind = menuKind(job);
+      if (!kind) return;
+      onPage[kind].add(job.entityId);
       const type = jobTypeToCommandType(job.type);
-      return type ? [{ job, type }] : [];
+      if (type) commandJobs.push({ job, type });
     });
-    const ids = new Set(lookups.map(({ job }) => job.entityId));
-    pageTaskIds.current = ids;
-    // Forget the tasks of jobs that left the page.
-    setCommandTasks((prev) => {
-      const kept = _.pickBy(prev, (_task, id) => ids.has(id));
-      return _.size(kept) === _.size(prev) ? prev : kept;
-    });
-    lookups.forEach(({ job, type }) => {
+    pageIds.current = onPage;
+    // Forget the jobs that left the page.
+    setCommandTasks((prev) => keepIds(prev, onPage.command));
+    setExperiments((prev) => keepIds(prev, onPage.experiment));
+    setGenericTasks((prev) => keepIds(prev, onPage.generic));
+
+    /** The IDs of this kind to look up now, marked as being looked up until `done`. */
+    const startLookups = (kind: MenuKind, ids: Iterable<string>) => {
+      const started = [...ids].filter((id) => !lookups.current[kind].has(id));
+      started.forEach((id) => lookups.current[kind].add(id));
+      return {
+        done: () => started.forEach((id) => lookups.current[kind].delete(id)),
+        ids: started,
+      };
+    };
+    const onLookupError = (publicSubject: string) => (e: unknown) =>
+      handleError(e, { publicSubject, silent: true, type: ErrorType.Api });
+
+    commandJobs.forEach(({ job, type }) => {
+      const lookup = startLookups('command', [job.entityId]);
+      if (lookup.ids.length === 0) return;
       const id = job.entityId;
-      if (taskLookups.current.has(id)) return;
-      taskLookups.current.add(id);
       getTask({ taskId: id })
         .then((item) => {
-          if (!item || !isMounted.current || !pageTaskIds.current.has(id)) return;
-          const task = commandTaskFromJob(job, type, item);
-          setCommandTasks((prev) => (_.isEqual(prev[id], task) ? prev : { ...prev, [id]: task }));
+          if (!item || !isMounted.current) return;
+          const loaded = onlyIds(pageIds.current.command, [
+            [id, commandTaskFromJob(job, type, item)],
+          ]);
+          setCommandTasks((prev) => withLoaded(prev, loaded));
         })
-        .catch((e) => {
-          handleError(e, {
-            publicSubject: 'Unable to fetch task.',
-            silent: true,
-            type: ErrorType.Api,
-          });
-        })
-        .finally(() => taskLookups.current.delete(id));
+        .catch(onLookupError('Unable to fetch task.'))
+        .finally(lookup.done);
     });
+
+    const experimentLookup = startLookups('experiment', onPage.experiment);
+    if (experimentLookup.ids.length > 0) {
+      const ids = experimentLookup.ids;
+      getExperiments({ experimentIdFilter: { incl: ids.map(Number) }, limit: ids.length })
+        .then(({ experiments }) => {
+          if (!isMounted.current) return;
+          const loaded = onlyIds(
+            pageIds.current.experiment,
+            experiments.map((item) => [String(item.id), menuExperiment(item)]),
+          );
+          setExperiments((prev) => withLoaded(prev, loaded));
+        })
+        .catch(onLookupError('Unable to fetch experiments.'))
+        .finally(experimentLookup.done);
+    }
+
+    const genericLookup = startLookups('generic', onPage.generic);
+    if (genericLookup.ids.length > 0) {
+      const ids = genericLookup.ids;
+      getGenericTasks({ limit: ids.length, taskIds: ids })
+        .then(({ tasks }) => {
+          if (!isMounted.current) return;
+          const loaded = onlyIds(
+            pageIds.current.generic,
+            tasks.map((task) => [task.taskId, task]),
+          );
+          setGenericTasks((prev) => withLoaded(prev, loaded));
+        })
+        .catch(onLookupError('Unable to fetch generic tasks.'))
+        .finally(genericLookup.done);
+    }
   }, []);
 
   const fetchJobsTable = useCallback(async () => {
@@ -287,7 +402,7 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
     );
   }, [jobs, settings, sortDesc, sortKey, sortedInBrowser, users]);
 
-  useEffect(() => refreshCommandTasks(pageJobs), [pageJobs, refreshCommandTasks]);
+  useEffect(() => refreshRowMenus(pageJobs), [pageJobs, refreshRowMenus]);
 
   /**
    * In place of InteractiveTable's own change handler, which the props it passes on to the table
@@ -332,73 +447,63 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
     [canModifyExperiment, canModifyWorkspaceNSC],
   );
 
-  // Whether to offer Manage Job, in the job menu and the task menu alike.
+  // Whether to offer Manage Job in the row's menu.
   const canManage = useCallback(
     (job: FullJob) => canControlJob(job) && canManageJob(job, selectedRp),
     [canControlJob, selectedRp],
   );
 
-  const dropDownOnTrigger = useCallback(
-    (job: Job) => {
-      if (!('entityId' in job) || !job.entityId) return {};
-      const triggers: Triggers<JobAction> = {};
-      const commandType = jobTypeToCommandType(job.type);
-      const canControl = canControlJob(job);
-
-      if (commandType) {
-        if (canControl) {
-          triggers[JobAction.Kill] = () => killTask({ id: job.entityId, type: commandType });
-        }
-        triggers[JobAction.ViewLog] = () => {
-          routeToReactUrl(paths.taskLogs({ id: job.entityId, type: commandType }));
-        };
+  /**
+   * The menu of a row, as its row on the Jobs page has it, with Manage Job where the user may
+   * manage the job. With `contextMenu`, the menu of a right click on the row. Until the job is
+   * looked up, or if its lookup failed, the menu's button is disabled and a right click opens
+   * nothing.
+   */
+  const renderMenu: RenderMenu = useCallback(
+    (job, contextMenu) => {
+      const children = contextMenu?.children;
+      if (!('entityId' in job) || !job.entityId) return children;
+      const onManageJob = canManage(job) ? () => setManagingJob(job) : undefined;
+      const kind = menuKind(job);
+      const task = kind === 'command' ? commandTasks[job.entityId] : undefined;
+      if (task) {
+        return (
+          <TaskActionDropdown
+            task={task}
+            onComplete={fetchJobsTable}
+            onLaunchAgain={launchAgain}
+            onManageJob={onManageJob}>
+            {children}
+          </TaskActionDropdown>
+        );
       }
-
-      if (job.type === JobType.GENERIC) {
-        if (canControl) {
-          triggers[JobAction.Kill] = () => killGenericTask({ taskId: job.entityId });
-        }
-        triggers[JobAction.ViewLog] = () => {
-          routeToReactUrl(paths.genericTaskDetails(job.entityId, 'logs'));
-        };
+      const experiment = kind === 'experiment' ? experiments[job.entityId] : undefined;
+      if (experiment) {
+        return (
+          <ExperimentActionDropdown
+            experiment={experiment}
+            isContextMenu={!!contextMenu}
+            onComplete={fetchJobsTable}
+            onManageJob={onManageJob}
+            onVisibleChange={contextMenu?.onVisibleChange}>
+            {children}
+          </ExperimentActionDropdown>
+        );
       }
-
-      // if job is an experiment type add action to kill it
-      if (job.type === JobType.EXPERIMENT && canControl) {
-        triggers[JobAction.Cancel] = async () => {
-          await cancelExperiment({ experimentId: parseInt(job.entityId, 10) });
-        };
-        triggers[JobAction.Kill] = async () => {
-          await killExperiment({ experimentId: parseInt(job.entityId, 10) });
-        };
+      const genericTask = kind === 'generic' ? genericTasks[job.entityId] : undefined;
+      if (genericTask) {
+        return (
+          <GenericTaskActionDropdown
+            task={genericTask}
+            onComplete={fetchJobsTable}
+            onManageJob={onManageJob}>
+            {children}
+          </GenericTaskActionDropdown>
+        );
       }
-
-      if (resourcesEnabled) {
-        if (job.type === JobType.EXPERIMENT) {
-          triggers[JobAction.ViewResources] = () =>
-            routeToReactUrl(paths.experimentResources(job.entityId));
-        } else if (commandType || job.type === JobType.GENERIC) {
-          triggers[JobAction.ViewResources] = () =>
-            routeToReactUrl(paths.taskResources(job.entityId));
-        }
-      }
-
-      if (canManage(job)) {
-        triggers[JobAction.ManageJob] = () => setManagingJob(job);
-      }
-
-      Object.keys(triggers).forEach((key) => {
-        const action = key as JobAction;
-        const fn = triggers[action];
-        if (!fn) return;
-        triggers[action] = async () => {
-          await fn();
-          await fetchJobsTable();
-        };
-      });
-      return triggers;
+      return contextMenu ? children : <LoadingActionMenu />;
     },
-    [fetchJobsTable, resourcesEnabled, canControlJob, canManage],
+    [canManage, commandTasks, experiments, fetchJobsTable, genericTasks, launchAgain],
   );
 
   const onModalClose = useCallback(() => {
@@ -480,48 +585,7 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
               ...col,
               render: createOmitableRenderer<Job, FullJob>(
                 'entityId',
-                (_, record) => {
-                  // Shells and commands get the Tasks page's menu.
-                  const task = jobTypeToCommandType(record.type)
-                    ? commandTasks[record.entityId]
-                    : undefined;
-                  if (task) {
-                    return (
-                      <div>
-                        <TaskActionDropdown
-                          task={task}
-                          onComplete={fetchJobsTable}
-                          onLaunchAgain={launchAgain}
-                          onManageJob={canManage(record) ? () => setManagingJob(record) : undefined}
-                        />
-                      </div>
-                    );
-                  }
-                  // The same order as the task menu: Manage Job after the viewing actions, and
-                  // Cancel and Kill last.
-                  return (
-                    <div>
-                      <ActionDropdown<JobAction>
-                        actionOrder={[
-                          JobAction.ViewLog,
-                          JobAction.ViewResources,
-                          JobAction.ManageJob,
-                          JobAction.Cancel,
-                          JobAction.Kill,
-                        ]}
-                        confirmations={{
-                          [JobAction.Cancel]: { cancelText: 'Abort', onError: handleError },
-                          [JobAction.Kill]: { danger: true, onError: handleError },
-                        }}
-                        danger={{ [JobAction.Kill]: true }}
-                        id={record.name}
-                        kind="job"
-                        onError={handleError}
-                        onTrigger={dropDownOnTrigger(record)}
-                      />
-                    </div>
-                  );
-                },
+                (_, record) => <div>{renderMenu(record)}</div>,
                 null,
               ),
             };
@@ -631,20 +695,16 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
   }, [
     defaultColumns,
     isJobOrderAvailable,
-    dropDownOnTrigger,
+    renderMenu,
     settingsColumns,
     hasColumnSorts,
     sortKey,
     sortDesc,
     selectedRp.schedulerType,
-    canManage,
     showGpus,
     highlightedJobId,
     onHighlight,
     toggleHighlight,
-    commandTasks,
-    fetchJobsTable,
-    launchAgain,
     users,
   ]);
 
@@ -664,27 +724,32 @@ const JobQueue: React.FC<Props> = ({ rpStats, selectedRp, jobState, onHighlight 
     <div className={css.base} id="jobs">
       <Section hideTitle={!!selectedRp} title={tableTitle}>
         {settings ? (
-          <InteractiveTable<Job, Settings>
-            columns={columns}
-            containerRef={pageRef}
-            dataSource={pageJobs}
-            loading={pageState.isLoading}
-            pagination={getFullPaginationConfig(
-              {
-                limit: settings.tableLimit,
-                offset: settings.tableOffset,
-              },
-              total,
-            )}
-            rowClassName={defaultRowClassName({ clickable: false })}
-            rowKey="jobId"
-            scroll={{ x: 1000 }}
-            settings={settings}
-            showSorterTooltip={false}
-            size="small"
-            updateSettings={updateSettings}
-            onChange={handleTableChange}
-          />
+          <GenericTaskActionStateContext.Provider value={genericTaskActionState}>
+            <RowMenuContext.Provider value={renderMenu}>
+              <InteractiveTable<Job, Settings>
+                columns={columns}
+                containerRef={pageRef}
+                ContextMenu={RowContextMenu}
+                dataSource={pageJobs}
+                loading={pageState.isLoading}
+                pagination={getFullPaginationConfig(
+                  {
+                    limit: settings.tableLimit,
+                    offset: settings.tableOffset,
+                  },
+                  total,
+                )}
+                rowClassName={defaultRowClassName({ clickable: false })}
+                rowKey="jobId"
+                scroll={{ x: 1000 }}
+                settings={settings}
+                showSorterTooltip={false}
+                size="small"
+                updateSettings={updateSettings}
+                onChange={handleTableChange}
+              />
+            </RowMenuContext.Provider>
+          </GenericTaskActionStateContext.Provider>
         ) : (
           <SkeletonTable columns={columns.length} />
         )}

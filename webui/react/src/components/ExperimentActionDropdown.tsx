@@ -57,6 +57,8 @@ interface Props {
   makeOpen?: boolean;
   onComplete?: ContextMenuCompleteHandlerProps<ExperimentAction, BulkExperimentItem>;
   onLink?: () => void;
+  /** Offers "Manage Job" (the job queue's priority, weight and pool) when given. */
+  onManageJob?: () => void;
   onVisibleChange?: (visible: boolean) => void;
   workspaceId?: number;
 }
@@ -64,6 +66,7 @@ interface Props {
 export const Action = {
   Copy: 'Copy Value',
   CopyExperimentID: 'Copy Experiment ID',
+  ManageJob: 'Manage Job',
   NewTab: 'Open Link in New Tab',
   NewWindow: 'Open Link in New Window',
   ...ExperimentAction,
@@ -72,8 +75,8 @@ export const Action = {
 type Action = ValueOf<typeof Action>;
 
 // One order wherever the menu appears, after the link and Copy Value items: viewing first, then
-// Copy Experiment ID and Sharing, then changing the experiment, with Stop, Kill and Delete last.
-// Items that do not apply are left out.
+// Copy Experiment ID and Sharing, then changing the experiment and Manage Job, with Stop, Kill and
+// Delete last. Items that do not apply are left out.
 const viewActions = [Action.ViewLogs, Action.ViewResources, Action.OpenTensorBoard];
 const sharingActions = [Action.Sharing];
 const manageActions = [
@@ -85,10 +88,8 @@ const manageActions = [
   Action.RetainLogs,
   Action.Archive,
   Action.Unarchive,
-  Action.Cancel,
-  Action.Kill,
-  Action.Delete,
 ];
+const endActions = [Action.Cancel, Action.Kill, Action.Delete];
 const dangerActions: Action[] = [Action.Kill, Action.Delete];
 
 type LogsTarget = { fetchTrial: true } | { fetchTrial: false; path: string };
@@ -150,6 +151,7 @@ const ExperimentActionDropdown: React.FC<Props> = ({
   makeOpen,
   onComplete,
   onLink,
+  onManageJob,
   onVisibleChange,
   children,
 }: Props) => {
@@ -241,8 +243,10 @@ const ExperimentActionDropdown: React.FC<Props> = ({
       { key: Action.CopyExperimentID, label: Action.CopyExperimentID },
       ...allowedItems(sharingActions),
       ...allowedItems(manageActions),
+      ...(onManageJob ? [{ key: Action.ManageJob, label: Action.ManageJob }] : []),
+      ...allowedItems(endActions),
     ];
-  }, [experiment, permissions, taskResourcesEnabled]);
+  }, [experiment, onManageJob, permissions, taskResourcesEnabled]);
   const logsTarget = useMemo(() => experimentLogsTarget(experiment), [experiment]);
 
   const cellCopyData = useMemo(() => {
@@ -379,6 +383,9 @@ const ExperimentActionDropdown: React.FC<Props> = ({
               title: `Confirm ${capitalize(entityName)} Deletion`,
             });
             break;
+          case Action.ManageJob:
+            onManageJob?.();
+            break;
           case Action.Sharing:
             openSharing(experiment.jobId);
             break;
@@ -429,6 +436,7 @@ const ExperimentActionDropdown: React.FC<Props> = ({
       experiment.id,
       experiment.jobId,
       onComplete,
+      onManageJob,
       confirm,
       ExperimentEditModal,
       ExperimentMoveModal,
