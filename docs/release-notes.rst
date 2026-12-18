@@ -7,6 +7,30 @@
 ###############
 
 **************
+ Version 0.45
+**************
+
+Version 0.45.0
+==============
+
+**Release Date:** December 18, 2026
+
+**Breaking Changes**
+
+-  API: ``GetAgents`` reports only total GPU memory and the configured and maximum power limits.
+   Use ``GetTaskResources`` for usage.
+
+-  Resources: Only task owners and administrators with task read access can view measurements
+   and the allocation list on the **Resources** page.
+
+**Bug Fixes**
+
+-  Agents: Disabled agents stay disabled when they register again or the master restarts.
+
+-  WebUI: Jobs on resource pool pages have the same actions as on the **Jobs** page, plus
+   **Manage Job**.
+
+**************
  Version 0.44
 **************
 
