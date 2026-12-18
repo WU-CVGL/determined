@@ -187,7 +187,7 @@ message GpuPower {
   // The configured power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT).
   GpuPowerReading limit = 2;
   // The maximum supported limit (DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS).
-  // Absent when the device or exporter does not report it.
+  // Null in JSON when the device or exporter does not report it.
   GpuPowerReading max_limit = 5;
 }
 

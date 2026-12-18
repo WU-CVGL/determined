@@ -125,6 +125,8 @@ def gen_def(anno: swagger_parser.TypeDef) -> Code:
             clean_title = (param.title or "").replace("\n", " ")
             required_txt = ":" if param.required else "?:"
             param_annotation = annotation(param.type)
+            if param.nullable:
+                param_annotation += " | null"
             code.start_comment()
             code += f"{clean_title}"
             code += f"@type {{{param_annotation}}}"

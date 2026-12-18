@@ -1044,7 +1044,7 @@ type GpuPower struct {
 	// The configured power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT).
 	Limit *GpuPowerReading `protobuf:"bytes,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The maximum supported limit (DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS).
-	// Absent when the device or exporter does not report it.
+	// Null in JSON when the device or exporter does not report it.
 	MaxLimit *GpuPowerReading `protobuf:"bytes,5,opt,name=max_limit,json=maxLimit,proto3" json:"max_limit,omitempty"`
 }
 

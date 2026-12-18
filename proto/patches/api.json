@@ -31,6 +31,23 @@
   ],
   "paths": {},
   "definitions": {
+    "v1GpuInfo": {
+      "properties": {
+        "memory": { "x-nullable": true },
+        "power": { "x-nullable": true }
+      }
+    },
+    "v1GpuMemory": {
+      "properties": {
+        "total": { "x-nullable": true }
+      }
+    },
+    "v1GpuPower": {
+      "properties": {
+        "limit": { "x-nullable": true },
+        "maxLimit": { "x-nullable": true }
+      }
+    },
     "v1PatchExperiment": {
       "properties": {
         "labels": {

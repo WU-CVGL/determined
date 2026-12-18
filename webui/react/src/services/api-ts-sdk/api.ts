@@ -5747,16 +5747,16 @@ export interface V1GpuInfo {
     recentXids?: Array<V1GpuXid>;
     /**
      * Total GPU memory. Only GetAgents with include_gpu_memory sets it.
-     * @type {V1GpuMemory}
+     * @type {V1GpuMemory | null}
      * @memberof V1GpuInfo
      */
-    memory?: V1GpuMemory;
+    memory?: V1GpuMemory | null;
     /**
      * GPU power limits. Only GetAgents with include_gpu_power sets it.
-     * @type {V1GpuPower}
+     * @type {V1GpuPower | null}
      * @memberof V1GpuInfo
      */
-    power?: V1GpuPower;
+    power?: V1GpuPower | null;
 }
 /**
  * GpuLink describes one pair of GPUs of an agent.
@@ -5842,10 +5842,10 @@ export type V1GpuLinkLevel = ValueOf<typeof V1GpuLinkLevel>
 export interface V1GpuMemory {
     /**
      * The memory the device reports in total (DCGM_FI_DEV_FB_TOTAL).
-     * @type {V1GpuMemoryReading}
+     * @type {V1GpuMemoryReading | null}
      * @memberof V1GpuMemory
      */
-    total?: V1GpuMemoryReading;
+    total?: V1GpuMemoryReading | null;
 }
 /**
  * GpuMemoryReading is one memory sample of a GPU.
@@ -5919,16 +5919,16 @@ export type V1GpuP2pStatus = ValueOf<typeof V1GpuP2pStatus>
 export interface V1GpuPower {
     /**
      * The configured power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT).
-     * @type {V1GpuPowerReading}
+     * @type {V1GpuPowerReading | null}
      * @memberof V1GpuPower
      */
-    limit?: V1GpuPowerReading;
+    limit?: V1GpuPowerReading | null;
     /**
-     * The maximum supported limit (DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS). Absent when the device or exporter does not report it.
-     * @type {V1GpuPowerReading}
+     * The maximum supported limit (DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS). Null in JSON when the device or exporter does not report it.
+     * @type {V1GpuPowerReading | null}
      * @memberof V1GpuPower
      */
-    maxLimit?: V1GpuPowerReading;
+    maxLimit?: V1GpuPowerReading | null;
 }
 /**
  * GpuPowerReading is one power sample of a GPU.
