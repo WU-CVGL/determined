@@ -264,8 +264,10 @@ const TaskLogs: React.FC<Props> = ({ taskId, taskType, onCloseLogs, headerCompon
       headerComponent={headerComponent}
       id="task-logs"
       options={
-        task?.taskId === taskId && (
+        task?.taskId === taskId &&
+        access?.taskId === taskId && (
           <TaskResourcesLink
+            capabilities={access.capabilities}
             nativeUrl={paths.taskResources(task.taskId, selectedAllocation)}
             target={{
               allocationId: selectedAllocation,

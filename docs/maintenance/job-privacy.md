@@ -17,11 +17,11 @@ narrows the existing basic or RBAC checks; it never grants access.
 Administrators are the users who may update the master configuration, which
 with basic authorization means `admin` is set.
 
-On a fresh installation, all four kinds are shared by default. The upgrade
-copies the Logs policy, user preferences and existing job audiences to
-Resources once. A job with shared logs can therefore expose historical
-resource measurements after the upgrade. Later changes to Logs and Resources
-are independent.
+On a fresh installation, all four kinds are shared by default. An upgrade
+initializes the cluster's Resources policy from Logs once. It leaves user
+preferences and job audiences at their Resources defaults. Existing jobs can
+therefore share historical measurements with users who can read the title
+even if the logs are private. The cluster and owner switches still apply.
 
 ## The rule
 

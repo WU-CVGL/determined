@@ -81,6 +81,13 @@ describe('JobPrivacySettings', () => {
     expect(shown('logs')).toBe('Only me');
   });
 
+  it('omits the resource switch for older masters', async () => {
+    vi.mocked(getMyJobPrivacy).mockResolvedValue({ shareLogs: true, shareTitles: true });
+    await setup();
+    expect(toggle('logs')).toBeChecked();
+    expect(screen.queryByText('Share resource charts')).toBeNull();
+  });
+
   it('sends only the switch that changed', async () => {
     await setup();
     await user.click(toggle('logs'));

@@ -6335,7 +6335,7 @@ export interface V1JobCapabilities {
      * @type {boolean}
      * @memberof V1JobCapabilities
      */
-    viewResources: boolean;
+    viewResources?: boolean;
 }
 /**
  * The content kinds of job privacy.   - JOB_CONTENT_KIND_UNSPECIFIED: Unspecified kind.  - JOB_CONTENT_KIND_TITLE: The job's name, description, labels and notes.  - JOB_CONTENT_KIND_LOGS: The job's logs.  - JOB_CONTENT_KIND_CONFIG: The job's config.  - JOB_CONTENT_KIND_RESOURCES: Task resource measurements and their allocation list.
@@ -13254,7 +13254,7 @@ export interface V1UserJobPrivacy {
      * @type {boolean}
      * @memberof V1UserJobPrivacy
      */
-    shareResources: boolean;
+    shareResources?: boolean;
     /**
      * The resources audience of new jobs. Unset uses the cluster default.
      * @type {V1JobAudience}

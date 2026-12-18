@@ -152,19 +152,21 @@ const JobPrivacySettings: React.FC = () => {
         onNewJobsChange={(choice) => save(newJobPatch(choice, 'newJobLogs', 'resetNewJobLogs'))}
         onShareChange={(share) => save({ shareLogs: share })}
       />
-      <KindSettings
-        allowed={sharingAllowed(rules, V1JobContentKind.RESOURCES)}
-        disabled={isSaving}
-        newJobLabel="New job resource charts"
-        newJobs={newJobChoice(audienceAllUsers(privacy.newJobResources))}
-        share={privacy.shareResources}
-        switchLabel="Share resource charts"
-        testId="job-privacy-resources"
-        onNewJobsChange={(choice) =>
-          save(newJobPatch(choice, 'newJobResources', 'resetNewJobResources'))
-        }
-        onShareChange={(share) => save({ shareResources: share })}
-      />
+      {privacy.shareResources !== undefined && (
+        <KindSettings
+          allowed={sharingAllowed(rules, V1JobContentKind.RESOURCES)}
+          disabled={isSaving}
+          newJobLabel="New job resource charts"
+          newJobs={newJobChoice(audienceAllUsers(privacy.newJobResources))}
+          share={privacy.shareResources}
+          switchLabel="Share resource charts"
+          testId="job-privacy-resources"
+          onNewJobsChange={(choice) =>
+            save(newJobPatch(choice, 'newJobResources', 'resetNewJobResources'))
+          }
+          onShareChange={(share) => save({ shareResources: share })}
+        />
+      )}
       {saveError && <Alert message={saveError} type="error" />}
     </div>
   );

@@ -247,13 +247,7 @@ message JobAudience {
 message JobCapabilities {
   option (grpc.gateway.protoc_gen_swagger.options.openapiv2_schema) = {
     json_schema: {
-      required: [
-        "view_title",
-        "view_logs",
-        "view_config",
-        "manage_sharing",
-        "view_resources"
-      ]
+      required: [ "view_title", "view_logs", "view_config", "manage_sharing" ]
     }
   };
   // The user may read the job's name, description, labels and notes.
@@ -301,9 +295,7 @@ message JobPrivacyRule {
 // A user's job privacy preferences.
 message UserJobPrivacy {
   option (grpc.gateway.protoc_gen_swagger.options.openapiv2_schema) = {
-    json_schema: {
-      required: [ "share_titles", "share_logs", "share_resources" ]
-    }
+    json_schema: { required: [ "share_titles", "share_logs" ] }
   };
   // Whether the titles of the user's jobs are shared.
   bool share_titles = 1;

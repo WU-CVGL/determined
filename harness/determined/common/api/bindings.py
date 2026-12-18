@@ -8450,6 +8450,7 @@ class v1JobCapabilities(Printable):
     """What the requesting user may do with this job's content, computed by the
     server.
     """
+    viewResources: "typing.Optional[bool]" = None
 
     def __init__(
         self,
@@ -8457,14 +8458,15 @@ class v1JobCapabilities(Printable):
         manageSharing: bool,
         viewConfig: bool,
         viewLogs: bool,
-        viewResources: bool,
         viewTitle: bool,
+        viewResources: "typing.Union[bool, None, Unset]" = _unset,
     ):
         self.manageSharing = manageSharing
         self.viewConfig = viewConfig
         self.viewLogs = viewLogs
-        self.viewResources = viewResources
         self.viewTitle = viewTitle
+        if not isinstance(viewResources, Unset):
+            self.viewResources = viewResources
 
     @classmethod
     def from_json(cls, obj: Json) -> "v1JobCapabilities":
@@ -8472,9 +8474,10 @@ class v1JobCapabilities(Printable):
             "manageSharing": obj["manageSharing"],
             "viewConfig": obj["viewConfig"],
             "viewLogs": obj["viewLogs"],
-            "viewResources": obj["viewResources"],
             "viewTitle": obj["viewTitle"],
         }
+        if "viewResources" in obj:
+            kwargs["viewResources"] = obj["viewResources"]
         return cls(**kwargs)
 
     def to_json(self, omit_unset: bool = False) -> typing.Dict[str, typing.Any]:
@@ -8482,9 +8485,10 @@ class v1JobCapabilities(Printable):
             "manageSharing": self.manageSharing,
             "viewConfig": self.viewConfig,
             "viewLogs": self.viewLogs,
-            "viewResources": self.viewResources,
             "viewTitle": self.viewTitle,
         }
+        if not omit_unset or "viewResources" in vars(self):
+            out["viewResources"] = self.viewResources
         return out
 
 class v1JobContentKind(DetEnum):
@@ -17959,19 +17963,19 @@ class v1UserJobPrivacy(Printable):
     newJobLogs: "typing.Optional[v1JobAudience]" = None
     newJobResources: "typing.Optional[v1JobAudience]" = None
     newJobTitles: "typing.Optional[v1JobAudience]" = None
+    shareResources: "typing.Optional[bool]" = None
 
     def __init__(
         self,
         *,
         shareLogs: bool,
-        shareResources: bool,
         shareTitles: bool,
         newJobLogs: "typing.Union[v1JobAudience, None, Unset]" = _unset,
         newJobResources: "typing.Union[v1JobAudience, None, Unset]" = _unset,
         newJobTitles: "typing.Union[v1JobAudience, None, Unset]" = _unset,
+        shareResources: "typing.Union[bool, None, Unset]" = _unset,
     ):
         self.shareLogs = shareLogs
-        self.shareResources = shareResources
         self.shareTitles = shareTitles
         if not isinstance(newJobLogs, Unset):
             self.newJobLogs = newJobLogs
@@ -17979,12 +17983,13 @@ class v1UserJobPrivacy(Printable):
             self.newJobResources = newJobResources
         if not isinstance(newJobTitles, Unset):
             self.newJobTitles = newJobTitles
+        if not isinstance(shareResources, Unset):
+            self.shareResources = shareResources
 
     @classmethod
     def from_json(cls, obj: Json) -> "v1UserJobPrivacy":
         kwargs: "typing.Dict[str, typing.Any]" = {
             "shareLogs": obj["shareLogs"],
-            "shareResources": obj["shareResources"],
             "shareTitles": obj["shareTitles"],
         }
         if "newJobLogs" in obj:
@@ -17993,12 +17998,13 @@ class v1UserJobPrivacy(Printable):
             kwargs["newJobResources"] = v1JobAudience.from_json(obj["newJobResources"]) if obj["newJobResources"] is not None else None
         if "newJobTitles" in obj:
             kwargs["newJobTitles"] = v1JobAudience.from_json(obj["newJobTitles"]) if obj["newJobTitles"] is not None else None
+        if "shareResources" in obj:
+            kwargs["shareResources"] = obj["shareResources"]
         return cls(**kwargs)
 
     def to_json(self, omit_unset: bool = False) -> typing.Dict[str, typing.Any]:
         out: "typing.Dict[str, typing.Any]" = {
             "shareLogs": self.shareLogs,
-            "shareResources": self.shareResources,
             "shareTitles": self.shareTitles,
         }
         if not omit_unset or "newJobLogs" in vars(self):
@@ -18007,6 +18013,8 @@ class v1UserJobPrivacy(Printable):
             out["newJobResources"] = None if self.newJobResources is None else self.newJobResources.to_json(omit_unset)
         if not omit_unset or "newJobTitles" in vars(self):
             out["newJobTitles"] = None if self.newJobTitles is None else self.newJobTitles.to_json(omit_unset)
+        if not omit_unset or "shareResources" in vars(self):
+            out["shareResources"] = self.shareResources
         return out
 
 class v1UserPoolResources(Printable):

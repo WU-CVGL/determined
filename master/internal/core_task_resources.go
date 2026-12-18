@@ -320,6 +320,9 @@ func authorizeTaskResources(ctx context.Context, user model.User, taskID string,
 		return echo.NewHTTPError(http.StatusBadRequest, "task_id is required")
 	}
 	if err := deps.authorize(ctx, user, taskID); err != nil {
+		if status.Code(err) == codes.Unavailable {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "task resource permissions are temporarily unavailable")
+		}
 		if code := grpcTaskResourcesAuthCode(err); code != 0 {
 			return echo.NewHTTPError(code, api.NotFoundErrMsg("task", taskID))
 		}

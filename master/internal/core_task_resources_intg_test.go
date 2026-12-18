@@ -23,6 +23,7 @@ import (
 	detcontext "github.com/determined-ai/determined/master/internal/context"
 	"github.com/determined-ai/determined/master/internal/db"
 	expauth "github.com/determined-ai/determined/master/internal/experiment"
+	"github.com/determined-ai/determined/master/internal/jobprivacy"
 	taskPkg "github.com/determined-ai/determined/master/internal/task"
 	"github.com/determined-ai/determined/master/pkg/model"
 	"github.com/determined-ai/determined/master/pkg/ptrs"
@@ -404,16 +405,21 @@ func TestTaskResourcesIndependentSharing(t *testing.T) {
 	require.NoError(t, err)
 	_, err = api.GetTaskResources(otherCtx, &apiv1.GetTaskResourcesRequest{TaskId: id})
 	require.Equal(t, codes.NotFound, status.Code(err))
-	for _, handler := range []echo.HandlerFunc{api.m.getTaskResources, api.m.getTaskResourceAllocations} {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		c := &detcontext.DetContext{Context: echo.New().NewContext(req, httptest.NewRecorder())}
-		c.SetUser(other)
-		c.SetParamNames("task_id")
-		c.SetParamValues(id)
-		var he *echo.HTTPError
-		require.ErrorAs(t, handler(c), &he)
-		require.Equal(t, http.StatusNotFound, he.Code)
+	checkWebError := func(t *testing.T, want int) {
+		t.Helper()
+		for _, handler := range []echo.HandlerFunc{api.m.getTaskResources, api.m.getTaskResourceAllocations} {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			c := &detcontext.DetContext{Context: echo.New().NewContext(req, httptest.NewRecorder())}
+			c.SetUser(other)
+			c.SetParamNames("task_id")
+			c.SetParamValues(id)
+			var he *echo.HTTPError
+			require.ErrorAs(t, handler(c), &he)
+			require.Equal(t, want, he.Code)
+			require.NotContains(t, he.Error(), "policy read failed")
+		}
 	}
+	checkWebError(t, http.StatusNotFound)
 	require.Empty(t, prom.got())
 
 	set(false, true)
@@ -421,6 +427,14 @@ func TestTaskResourcesIndependentSharing(t *testing.T) {
 	req := &apiv1.GetTaskResourcesRequest{
 		TaskId: id, Start: ptrs.Ptr(now - 60), End: &now, Step: ptrs.Ptr(int64(15)),
 	}
+	t.Run("policy unavailable", func(t *testing.T) {
+		defer jobprivacy.FailPolicyReadsForTests(fmt.Errorf("policy read failed"))()
+		_, err := api.GetTaskResources(otherCtx, req)
+		require.Equal(t, codes.Unavailable, status.Code(err))
+		require.NotContains(t, err.Error(), "policy read failed")
+		checkWebError(t, http.StatusServiceUnavailable)
+		require.Empty(t, prom.got())
+	})
 	_, err = api.GetTaskResources(otherCtx, req)
 	require.NoError(t, err)
 	require.NotEmpty(t, prom.got())

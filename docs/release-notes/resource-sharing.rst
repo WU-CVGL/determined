@@ -2,5 +2,5 @@
 
 **New Features**
 
--  Job privacy: Share **Resources** independently of logs. The upgrade copies the Logs policy,
-   user preferences and existing job settings once, including for past tasks.
+-  Share **Resources** independently of logs. Existing jobs may share historical
+   measurements with users who can read the title, even when logs are private.
