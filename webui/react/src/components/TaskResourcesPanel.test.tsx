@@ -231,7 +231,7 @@ it('shows the most recent 7 days when the time since start is longer, and says s
 it('falls back to the task start without an error when the allocation list is unavailable', async () => {
   const now = nowSeconds();
   const failures: [string, () => Promise<Reply>][] = [
-    ['missing', () => Promise.resolve({ ok: false, status: 404 })],
+    ['busy', () => Promise.resolve({ ok: false, status: 503 })],
     ['html', () => Promise.resolve({ json: () => Promise.resolve('<html>'), ok: true })],
     ['offline', () => Promise.reject(new Error('network down'))],
   ];
@@ -374,4 +374,59 @@ it('moves the start of a running task once a 30-second refresh finds its contain
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each(['list', 'series'])(
+  'stops polling on a %s 404 and permits a manual retry',
+  async (endpoint) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const list = vi.fn().mockResolvedValue(allocationsReply([]));
+      const series = vi.fn().mockResolvedValue(response('recovered'));
+      const denied = endpoint === 'list' ? list : series;
+      denied.mockResolvedValueOnce({ ok: false, status: 404 });
+      const fetchMock = routedFetch(list, series);
+      vi.stubGlobal('fetch', fetchMock);
+      render(page('shared-trial'));
+      expect(
+        await screen.findByText(/task or its resource monitoring is unavailable/),
+      ).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(90000);
+      });
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(series).toHaveBeenCalledTimes(endpoint === 'list' ? 0 : 1);
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('recovered')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(30000);
+      });
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('clears previously loaded charts after access is lost and allows another task to load', async () => {
+  const series = vi
+    .fn()
+    .mockResolvedValueOnce(response('private-sample'))
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValue(response('other-sample'));
+  vi.stubGlobal(
+    'fetch',
+    routedFetch(() => Promise.resolve(allocationsReply([])), series),
+  );
+  const view = render(page('first'));
+  await act(() => Promise.resolve());
+  expect(await screen.findByText('private-sample')).toBeInTheDocument();
+  await act(async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  });
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  expect(screen.queryByText('private-sample')).not.toBeInTheDocument();
+  view.rerender(page('second'));
+  await act(() => Promise.resolve());
+  expect(await screen.findByText('other-sample')).toBeInTheDocument();
 });

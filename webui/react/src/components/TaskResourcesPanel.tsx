@@ -5,7 +5,7 @@ import DatePicker from 'hew/DatePicker';
 import { SyncProvider } from 'hew/LineChart/SyncProvider';
 import Select from 'hew/Select';
 import Spinner from 'hew/Spinner';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import TaskResourceChart from 'components/TaskResourceChart';
 import useTaskResourcesEnabled from 'hooks/useTaskResourcesEnabled';
@@ -44,10 +44,9 @@ const PERIODS = [
   { label: 'Custom range', value: 0 },
 ];
 
+const accessUnavailable = (status: number) => [401, 403, 404].includes(status);
+
 const responseError = (status: number): string => {
-  if (status === 401 || status === 403)
-    return 'You do not have permission to view this task’s resources.';
-  if (status === 404) return 'This task or its resource monitoring is unavailable.';
   if (status === 429 || status === 503) return 'Resource monitoring is busy. Please retry shortly.';
   return 'Resource metrics could not be loaded. Please retry.';
 };
@@ -59,6 +58,9 @@ const TaskResourcesPanel: React.FC<Props> = ({
   initialAllocationId,
 }) => {
   const enabled = useTaskResourcesEnabled();
+  const [unavailableTask, setUnavailableTask] = useState<string>();
+  const unavailable = unavailableTask === taskId;
+  const canRead = enabled && !!taskId && !unavailable;
   const [period, setPeriod] = useState(SINCE_START);
   const [allocation, setAllocation] = useState(initialAllocationId || '');
   const [refresh, setRefresh] = useState(Date.now);
@@ -72,7 +74,7 @@ const TaskResourcesPanel: React.FC<Props> = ({
   }>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
-  // An unavailable list (null) falls back to the task start.
+  // A temporary list failure (null) falls back to the task start.
   const [allocationList, setAllocationList] = useState<{
     taskId: string;
     items: ResourceAllocation[] | null;
@@ -110,23 +112,37 @@ const TaskResourcesPanel: React.FC<Props> = ({
     setAllocation(initialAllocationId || '');
   }, [taskId, initialAllocationId]);
 
-  useEffect(() => setPayload(undefined), [taskId]);
+  useEffect(() => {
+    setPayload(undefined);
+    setUnavailableTask(undefined);
+  }, [taskId]);
+
+  // Both endpoints hide denied and missing tasks behind the same response.
+  const stopPolling = useCallback(() => {
+    setUnavailableTask(taskId);
+    setAllocationList(undefined);
+    setPayload(undefined);
+    setLoading(false);
+    setError(undefined);
+  }, [taskId]);
 
   // Every refresh, manual or the 30-second one of a running task, reads the list again: a queued
   // allocation gets its container start later, and an earlier read may have failed.
   useEffect(() => {
-    if (!enabled || !taskId) return;
+    if (!canRead) return;
     const controller = new AbortController();
     fetch(serverAddress(`/ui/task-resources/${encodeURIComponent(taskId)}/allocations`), {
       credentials: 'include',
       signal: controller.signal,
     })
-      .then(async (response) =>
-        response.ok ? parseResourceAllocations(await response.json()) : undefined,
-      )
+      .then(async (response) => {
+        if (accessUnavailable(response.status)) return null;
+        return response.ok ? parseResourceAllocations(await response.json()) : undefined;
+      })
       .catch(() => undefined)
       .then((items) => {
         if (controller.signal.aborted) return;
+        if (items === null) return stopPolling();
         // A failed refresh keeps the last list; without one the range begins at the task start.
         setAllocationList((previous) =>
           items
@@ -137,10 +153,10 @@ const TaskResourcesPanel: React.FC<Props> = ({
         );
       });
     return () => controller.abort();
-  }, [enabled, refresh, taskId]);
+  }, [canRead, refresh, stopPolling, taskId]);
 
   useEffect(() => {
-    if (!enabled || !range || !taskId) return;
+    if (!canRead || !range) return;
     const controller = new AbortController();
     setLoading(true);
     setError(undefined);
@@ -154,6 +170,8 @@ const TaskResourcesPanel: React.FC<Props> = ({
       signal: controller.signal,
     })
       .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (accessUnavailable(response.status)) return stopPolling();
         if (!response.ok) throw new Error(responseError(response.status));
         const data: TaskResourcesResponse = await response.json();
         if (!Array.isArray(data.series) || !Array.isArray(data.warnings))
@@ -168,15 +186,15 @@ const TaskResourcesPanel: React.FC<Props> = ({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [enabled, range, refresh, taskId]);
+  }, [canRead, range, refresh, stopPolling, taskId]);
 
   useEffect(() => {
-    if (!enabled || endTime || !period) return;
+    if (!canRead || endTime || !period) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) setRefresh(Date.now());
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [enabled, endTime, period]);
+  }, [canRead, endTime, period]);
 
   const allocationOptions = useMemo(() => {
     const ids = new Set(
@@ -198,6 +216,20 @@ const TaskResourcesPanel: React.FC<Props> = ({
   if (!enabled)
     return (
       <Alert message="Task resource monitoring is not enabled for this cluster." type="info" />
+    );
+
+  if (unavailable)
+    return (
+      <div className={css.base}>
+        <Alert message="This task or its resource monitoring is unavailable." type="error" />
+        <Button
+          onClick={() => {
+            setRefresh(Date.now());
+            setUnavailableTask(undefined);
+          }}>
+          Retry
+        </Button>
+      </div>
     );
 
   return (
