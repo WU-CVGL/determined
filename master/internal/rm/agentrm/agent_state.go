@@ -520,20 +520,25 @@ func (a *agentState) removeDevice(device device.Device) {
 	delete(a.Devices, device)
 }
 
-// agentStarted initializes slots from AgentStarted.Devices.
+// agentStarted initializes slots from AgentStarted.Devices and persists the agent's snapshot.
 func (a *agentState) agentStarted(agentStarted *aproto.AgentStarted) {
-	msg := agentStarted
-	for _, d := range msg.Devices {
+	a.initSlots(agentStarted.Devices)
+	if err := a.persist(); err != nil {
+		a.syslog.Warnf("agentStarted persist failure")
+	}
+}
+
+// initSlots adds a slot for each device. The slots take the agent's state: a disabled agent
+// registers with all its slots disabled, and draining if it is.
+func (a *agentState) initSlots(devices []device.Device) {
+	for _, d := range devices {
 		enabled := slotEnabled{
 			agentEnabled: true,
-			userEnabled:  true,
+			userEnabled:  a.enabled,
+			draining:     !a.enabled && a.draining,
 		}
 		a.slotStates[d.ID] = &slot{enabled: enabled, device: d}
 		a.updateSlotDeviceView(d.ID)
-	}
-
-	if err := a.persist(); err != nil {
-		a.syslog.Warnf("agentStarted persist failure")
 	}
 }
 
@@ -805,8 +810,8 @@ func (a *agentState) snapshot() *agentSnapshot {
 		AgentID:          a.agentID(),
 		UUID:             a.uuid.String(),
 		ResourcePoolName: a.resourcePoolName,
-		// TODO(ilia): we need to disambiguate user setting (which needs to be saved)
-		// vs current state.
+		// The administrator's setting is kept apart, by agent ID (agentDisable); a restore takes
+		// the agent-level state from there.
 		UserEnabled:           a.enabled,
 		UserDraining:          a.draining,
 		MaxZeroSlotContainers: a.maxZeroSlotContainers,
@@ -914,8 +919,10 @@ func newAgentStateFromSnapshot(as agentSnapshot) (*agentState, error) {
 			device:      sd.Device,
 			containerID: sd.ContainerID,
 			enabled: slotEnabled{
-				deviceAdded:  true,
-				agentEnabled: as.UserEnabled,
+				deviceAdded: true,
+				// agentEnabled is not a user setting: nothing but agentStarted sets it, so a slot
+				// restored with it false could never be enabled again.
+				agentEnabled: true,
 				userEnabled:  as.UserEnabled,
 				draining:     as.UserDraining,
 			},

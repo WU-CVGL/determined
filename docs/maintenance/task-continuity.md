@@ -89,7 +89,8 @@ reservations, every network fault, or all checkpoint failure windows.
 
 For a planned upgrade, either follow the
 [upgrade procedure](../manage/upgrade.rst): disable agents, allow running work
-to checkpoint and stop, back up PostgreSQL, then update the master and agents;
+to checkpoint and stop, back up PostgreSQL, then update the master and agents
+and enable the agents again;
 or, when the release allows it, [upgrade with running tasks](hot-upgrade.md).
 Keep the previous images and a compatible database backup for rollback;
 selecting an older image does not reverse schema migrations.
