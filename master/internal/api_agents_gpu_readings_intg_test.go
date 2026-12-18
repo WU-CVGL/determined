@@ -14,6 +14,7 @@ import (
 
 	"github.com/determined-ai/determined/master/internal/cluster"
 	"github.com/determined-ai/determined/master/internal/config"
+	"github.com/determined-ai/determined/master/internal/db"
 	"github.com/determined-ai/determined/master/internal/mocks"
 	"github.com/determined-ai/determined/master/pkg/ptrs"
 	"github.com/determined-ai/determined/proto/pkg/agentv1"
@@ -22,18 +23,18 @@ import (
 
 // gpuMemoryMatrixForAgent has memory readings for GPU-0 and the excluded GPU-x, none for GPU-1.
 const gpuMemoryMatrixForAgent = `{"status":"success","data":{"resultType":"matrix","result":[
-{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_used"},"values":[[1794920240,"1024"]]},
-{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_used_at"},"values":[[1794920240,"1794920230"]]},
-{"metric":{"gpu_uuid":"GPU-x","det_gpu_reading":"memory_free"},"values":[[1794920240,"0"]]},
-{"metric":{"gpu_uuid":"GPU-x","det_gpu_reading":"memory_free_at"},"values":[[1794920240,"1794920231"]]}
+{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_total"},"values":[[1794920240,"1024"]]},
+{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_total_at"},"values":[[1794920240,"1794920230"]]},
+{"metric":{"gpu_uuid":"GPU-x","det_gpu_reading":"memory_total"},"values":[[1794920240,"0"]]},
+{"metric":{"gpu_uuid":"GPU-x","det_gpu_reading":"memory_total_at"},"values":[[1794920240,"1794920231"]]}
 ]}}`
 
-// gpuReadingsMatrixForAgent adds GPU-1's power draw to gpuMemoryMatrixForAgent.
+// gpuReadingsMatrixForAgent adds GPU-1's configured power limit to gpuMemoryMatrixForAgent.
 const gpuReadingsMatrixForAgent = `{"status":"success","data":{"resultType":"matrix","result":[
-{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_used"},"values":[[1794920240,"1024"]]},
-{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_used_at"},"values":[[1794920240,"1794920230"]]},
-{"metric":{"gpu_uuid":"GPU-1","det_gpu_reading":"power_draw"},"values":[[1794920240,"97.25"]]},
-{"metric":{"gpu_uuid":"GPU-1","det_gpu_reading":"power_draw_at"},"values":[[1794920240,"1794920232"]]}
+{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_total"},"values":[[1794920240,"1024"]]},
+{"metric":{"gpu_uuid":"GPU-0","det_gpu_reading":"memory_total_at"},"values":[[1794920240,"1794920230"]]},
+{"metric":{"gpu_uuid":"GPU-1","det_gpu_reading":"power_limit"},"values":[[1794920240,"97.25"]]},
+{"metric":{"gpu_uuid":"GPU-1","det_gpu_reading":"power_limit_at"},"values":[[1794920240,"1794920232"]]}
 ]}}`
 
 func memoryQueries(prom *fakeXIDPrometheus) []url.Values {
@@ -67,12 +68,11 @@ func TestGetAgentsGPUMemory(t *testing.T) {
 	require.NotNil(t, all.GpuMemoryQueriedAt)
 	require.Len(t, memoryQueries(prom), 1)
 	gpus := all.Agents[0].GpuTopology.Gpus
-	require.Equal(t, int64(1024)<<20, gpus[0].Memory.Used.Bytes)
-	require.Equal(t, int64(1794920230), gpus[0].Memory.Used.SampledAt.Seconds)
-	require.Nil(t, gpus[0].Memory.Total)
+	require.Equal(t, int64(1024)<<20, gpus[0].Memory.Total.Bytes)
+	require.Equal(t, int64(1794920230), gpus[0].Memory.Total.SampledAt.Seconds)
 	// A GPU without samples has memory with null readings.
 	require.Equal(t, &agentv1.GpuMemory{}, gpus[1].Memory)
-	require.Equal(t, int64(0), gpus[2].Memory.Free.Bytes)
+	require.Equal(t, int64(0), gpus[2].Memory.Total.Bytes)
 
 	require.Nil(t, all.GpuPowerQueriedAt)
 	require.Nil(t, gpus[0].Power)
@@ -93,7 +93,9 @@ func TestGetAgentsGPUMemoryAndPowerInOneQuery(t *testing.T) {
 		PrometheusURL: prom.URL, DetCluster: "lab-a",
 	}
 
-	all, err := api.GetAgents(ctx, &apiv1.GetAgentsRequest{
+	// Non-admins receive the same hardware information as admins.
+	userCtx := ntscUserCtx(t, db.RequireMockUser(t, api.m.db))
+	all, err := api.GetAgents(userCtx, &apiv1.GetAgentsRequest{
 		IncludeGpuMemory: true, IncludeGpuPower: true,
 	})
 	require.NoError(t, err)
@@ -101,11 +103,20 @@ func TestGetAgentsGPUMemoryAndPowerInOneQuery(t *testing.T) {
 	require.NotNil(t, all.GpuMemoryQueriedAt)
 	require.NotNil(t, all.GpuPowerQueriedAt)
 	gpus := all.Agents[0].GpuTopology.Gpus
-	require.Equal(t, int64(1024)<<20, gpus[0].Memory.Used.Bytes)
+	require.Equal(t, int64(1024)<<20, gpus[0].Memory.Total.Bytes)
 	require.Equal(t, &agentv1.GpuPower{}, gpus[0].Power)
-	require.Equal(t, 97.25, gpus[1].Power.Draw.Watts)
-	require.Equal(t, int64(1794920232), gpus[1].Power.Draw.SampledAt.Seconds)
+	require.Equal(t, 97.25, gpus[1].Power.Limit.Watts)
+	require.Equal(t, int64(1794920232), gpus[1].Power.Limit.SampledAt.Seconds)
 	require.Equal(t, &agentv1.GpuMemory{}, gpus[1].Memory)
+
+	admin, err := api.GetAgents(ctx, &apiv1.GetAgentsRequest{
+		IncludeGpuMemory: true, IncludeGpuPower: true,
+	})
+	require.NoError(t, err)
+	for i, gpu := range admin.Agents[0].GpuTopology.Gpus {
+		require.Equal(t, gpus[i].Memory, gpu.Memory)
+		require.Equal(t, gpus[i].Power, gpu.Power)
+	}
 
 	power, err := api.GetAgents(ctx, &apiv1.GetAgentsRequest{IncludeGpuPower: true})
 	require.Equal(t, codes.Internal, status.Code(err), "a memory series answers a power query")

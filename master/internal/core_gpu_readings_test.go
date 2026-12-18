@@ -15,24 +15,16 @@ import (
 	"github.com/determined-ai/determined/proto/pkg/agentv1"
 )
 
-// gpuReadingsMatrix is a result at 1794920240 for GPU-b (listed first) and GPU-a. GPU-a used 0 MiB,
-// sampled 14.258 s before the query; GPU-b has no total, and neither has reserved. GPU-a draws
-// 221.4 W under a 250 W limit whose default is 300 W; neither GPU has an enforced limit.
+// GPU-a has both limits. GPU-b lacks a maximum and a memory sample.
 const gpuReadingsMatrix = `{"status":"success","data":{"resultType":"matrix","result":[
-{"metric":{"__name__":"DCGM_FI_DEV_FB_USED","gpu_uuid":"GPU-b","det_gpu_reading":"memory_used"},"values":[[1794920240,"11534"]]},
-{"metric":{"gpu_uuid":"GPU-b","det_gpu_reading":"memory_used_at"},"values":[[1794920240,"1794920230.5"]]},
-{"metric":{"gpu_uuid":"GPU-b","det_gpu_reading":"memory_free"},"values":[[1794920240,"37600"]]},
-{"metric":{"gpu_uuid":"GPU-b","det_gpu_reading":"memory_free_at"},"values":[[1794920240,"1794920230.5"]]},
+{"metric":{"gpu_uuid":"GPU-b","det_gpu_reading":"power_limit"},"values":[[1794920240,"300"]]},
+{"metric":{"gpu_uuid":"GPU-b","det_gpu_reading":"power_limit_at"},"values":[[1794920240,"1794920230.5"]]},
 {"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"memory_total"},"values":[[1794920240,"49140"]]},
 {"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"memory_total_at"},"values":[[1794920240,"1794920225.742"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"memory_used"},"values":[[1794920240,"0"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"memory_used_at"},"values":[[1794920240,"1794920225.742"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_draw"},"values":[[1794920240,"221.4"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_draw_at"},"values":[[1794920240,"1794920225.742"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_limit"},"values":[[1794920240,"250"]]},
+{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_limit"},"values":[[1794920240,"221.4"]]},
 {"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_limit_at"},"values":[[1794920240,"1794920225.742"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_default_limit"},"values":[[1794920240,"300"]]},
-{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_default_limit_at"},"values":[[1794920240,"1794920225.742"]]}
+{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_max_limit"},"values":[[1794920240,"350"]]},
+{"metric":{"gpu_uuid":"GPU-a","det_gpu_reading":"power_max_limit_at"},"values":[[1794920240,"1794920225.742"]]}
 ]}}`
 
 func gpuReadingsConfig(url string) config.TaskResourcesConfig {
@@ -45,14 +37,9 @@ var (
 	powerGroups  = gpuReadingGroups{power: true}
 )
 
-var gpuMemoryMetrics = []string{
-	"DCGM_FI_DEV_FB_TOTAL", "DCGM_FI_DEV_FB_USED", "DCGM_FI_DEV_FB_FREE", "DCGM_FI_DEV_FB_RESERVED",
-}
+var gpuMemoryMetrics = []string{"DCGM_FI_DEV_FB_TOTAL"}
 
-var gpuPowerMetrics = []string{
-	"DCGM_FI_DEV_POWER_USAGE", "DCGM_FI_DEV_POWER_MGMT_LIMIT", "DCGM_FI_DEV_POWER_MGMT_LIMIT_DEF",
-	"DCGM_FI_DEV_ENFORCED_POWER_LIMIT",
-}
+var gpuPowerMetrics = []string{"DCGM_FI_DEV_POWER_MGMT_LIMIT", "DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS"}
 
 func selectorOf(metric string) string {
 	return metric + `{job="dcgm",det_cluster="lab-a",gpu_uuid!=""}`
@@ -79,23 +66,25 @@ func TestReadGPUReadingsQueriesOnceAtOneTime(t *testing.T) {
 
 	a, b := readings["GPU-a"], readings["GPU-b"]
 	require.Equal(t, int64(49140)<<20, a.memory.Total.Bytes)
-	require.Equal(t, int64(0), a.memory.Used.Bytes)
-	// The sample's own time, not the query's.
-	require.Equal(t, time.UnixMilli(1794920225742).UTC(), a.memory.Used.SampledAt.AsTime())
-	require.Nil(t, a.memory.Free)
-	require.Nil(t, a.memory.Reserved)
-	require.Nil(t, b.memory.Total)
-	require.Equal(t, int64(11534)<<20, b.memory.Used.Bytes)
-	require.Equal(t, int64(37600)<<20, b.memory.Free.Bytes)
-	require.Equal(t, time.UnixMilli(1794920230500).UTC(), b.memory.Free.SampledAt.AsTime())
+	require.Equal(t, time.UnixMilli(1794920225742).UTC(), a.memory.Total.SampledAt.AsTime())
+	require.Nil(t, b.memory)
+	require.InDelta(t, 221.4, a.power.Limit.Watts, 1e-9)
+	require.Equal(t, 350.0, a.power.MaxLimit.Watts)
+	require.Equal(t, 300.0, b.power.Limit.Watts)
+	require.Nil(t, b.power.MaxLimit)
+	require.Equal(t, time.UnixMilli(1794920230500).UTC(), b.power.Limit.SampledAt.AsTime())
+}
 
-	// Watts keep their fraction.
-	require.InDelta(t, 221.4, a.power.Draw.Watts, 1e-9)
-	require.Equal(t, 250.0, a.power.Limit.Watts)
-	require.Equal(t, 300.0, a.power.DefaultLimit.Watts)
-	require.Nil(t, a.power.EnforcedLimit)
-	require.Equal(t, time.UnixMilli(1794920225742).UTC(), a.power.Draw.SampledAt.AsTime())
-	require.Nil(t, b.power)
+func TestGlobalGPUReadingsExcludeUsage(t *testing.T) {
+	q := gpuReadingsQuery("lab-a", bothGroups)
+	require.Equal(t, 6, strings.Count(q, "label_replace("))
+	for _, key := range []string{"memory_used", "memory_free", "memory_reserved",
+		"power_draw", "power_enforced_limit", "power_default_limit"} {
+		_, err := parseGPUReadings([]prometheusTaskSeries{
+			readingSeries("GPU-a", key, 1.0), readingSeries("GPU-a", key+"_at", 1.0),
+		}, bothGroups)
+		require.Equal(t, codes.Internal, status.Code(err), key)
+	}
 }
 
 func TestGPUReadingsQueryHasOnlyTheRequestedGroups(t *testing.T) {
@@ -140,28 +129,28 @@ func readingSeries(uuid, tag string, value interface{}) prometheusTaskSeries {
 }
 
 func TestParseGPUReadingsRejectsInvalidSamples(t *testing.T) {
-	at := readingSeries("GPU-a", "memory_used_at", float64(1794920230))
-	used := readingSeries("GPU-a", "memory_used", float64(10))
-	drawAt := readingSeries("GPU-a", "power_draw_at", float64(1794920230))
-	_, err := parseGPUReadings([]prometheusTaskSeries{used, at}, bothGroups)
+	at := readingSeries("GPU-a", "memory_total_at", float64(1794920230))
+	total := readingSeries("GPU-a", "memory_total", float64(10))
+	limitAt := readingSeries("GPU-a", "power_limit_at", float64(1794920230))
+	_, err := parseGPUReadings([]prometheusTaskSeries{total, at}, bothGroups)
 	require.NoError(t, err)
 
 	cases := map[string][]prometheusTaskSeries{
-		"duplicate value":  {used, at, used},
-		"duplicate time":   {used, at, at},
-		"value no time":    {used},
+		"duplicate value":  {total, at, total},
+		"duplicate time":   {total, at, at},
+		"value no time":    {total},
 		"time no value":    {at},
-		"negative MiB":     {readingSeries("GPU-a", "memory_used", float64(-1)), at},
-		"fraction of MiB":  {readingSeries("GPU-a", "memory_used", 1.5), at},
-		"too many MiB":     {readingSeries("GPU-a", "memory_used", float64(1<<25)), at},
-		"negative watts":   {readingSeries("GPU-a", "power_draw", -0.5), drawAt},
-		"too many watts":   {readingSeries("GPU-a", "power_draw", 10000.5), drawAt},
-		"not a number":     {readingSeries("GPU-a", "memory_used", nil), at},
-		"no uuid":          {readingSeries("", "memory_used", float64(1)), readingSeries("", "memory_used_at", 1.0)},
+		"negative MiB":     {readingSeries("GPU-a", "memory_total", float64(-1)), at},
+		"fraction of MiB":  {readingSeries("GPU-a", "memory_total", 1.5), at},
+		"too many MiB":     {readingSeries("GPU-a", "memory_total", float64(1<<25)), at},
+		"negative watts":   {readingSeries("GPU-a", "power_limit", -0.5), limitAt},
+		"too many watts":   {readingSeries("GPU-a", "power_limit", 10000.5), limitAt},
+		"not a number":     {readingSeries("GPU-a", "memory_total", nil), at},
+		"no uuid":          {readingSeries("", "memory_total", float64(1)), readingSeries("", "memory_total_at", 1.0)},
 		"unknown field":    {readingSeries("GPU-a", "clock", float64(1)), at},
-		"two samples":      {{Metric: used.Metric, Samples: [][2]interface{}{{1.0, 1.0}, {2.0, 1.0}}}, at},
-		"no samples":       {{Metric: used.Metric}, at},
-		"unknown time tag": {used, readingSeries("GPU-a", "clock_at", float64(1))},
+		"two samples":      {{Metric: total.Metric, Samples: [][2]interface{}{{1.0, 1.0}, {2.0, 1.0}}}, at},
+		"no samples":       {{Metric: total.Metric}, at},
+		"unknown time tag": {total, readingSeries("GPU-a", "clock_at", float64(1))},
 	}
 	for name, series := range cases {
 		_, err := parseGPUReadings(series, bothGroups)
@@ -180,20 +169,20 @@ func TestApplyGPUReadingsByUUID(t *testing.T) {
 	}
 	readings := map[string]gpuReadings{
 		"GPU-a": {
-			memory: &agentv1.GpuMemory{Used: &agentv1.GpuMemoryReading{Bytes: 1}},
-			power:  &agentv1.GpuPower{Draw: &agentv1.GpuPowerReading{Watts: 1.5}},
+			memory: &agentv1.GpuMemory{Total: &agentv1.GpuMemoryReading{Bytes: 1}},
+			power:  &agentv1.GpuPower{Limit: &agentv1.GpuPowerReading{Watts: 1.5}},
 		},
-		"GPU-b":    {memory: &agentv1.GpuMemory{Used: &agentv1.GpuMemoryReading{Bytes: 2}}},
-		"GPU-gone": {memory: &agentv1.GpuMemory{Used: &agentv1.GpuMemoryReading{Bytes: 3}}},
+		"GPU-b":    {memory: &agentv1.GpuMemory{Total: &agentv1.GpuMemoryReading{Bytes: 2}}},
+		"GPU-gone": {memory: &agentv1.GpuMemory{Total: &agentv1.GpuMemoryReading{Bytes: 3}}},
 	}
 
 	both := agents()
 	require.NoError(t, applyGPUReadings(both, readings, bothGroups))
 	gpus := both[0].GpuTopology.Gpus
-	require.Equal(t, int64(2), gpus[0].Memory.Used.Bytes)
+	require.Equal(t, int64(2), gpus[0].Memory.Total.Bytes)
 	require.Equal(t, &agentv1.GpuPower{}, gpus[0].Power)
-	require.Equal(t, int64(1), gpus[1].Memory.Used.Bytes)
-	require.Equal(t, 1.5, gpus[1].Power.Draw.Watts)
+	require.Equal(t, int64(1), gpus[1].Memory.Total.Bytes)
+	require.Equal(t, 1.5, gpus[1].Power.Limit.Watts)
 	require.Equal(t, &agentv1.GpuMemory{}, gpus[2].Memory)
 	require.Equal(t, &agentv1.GpuPower{}, gpus[2].Power)
 

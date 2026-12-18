@@ -6,7 +6,13 @@
 
 The **Resources** tab shows task CPU, memory, assigned GPU metrics, and allocation
 lifetimes inside the Determined WebUI. Trial details include the tab; task logs link to a
-dedicated resource page. The page uses the existing Determined login and task permissions.
+dedicated resource page. The Resources endpoints restrict measurements and their allocation
+list to the task owner and cluster administrators with task read access. Sharing a job's title,
+logs or configuration does not grant access to these endpoints.
+
+The ordinary ``GetTask`` and ``GetAllocation`` APIs retain their existing permissions. Readers of
+a shared task can still see scheduling records, including allocation IDs, states, slots and
+start and end times.
 
 Choose **View Resources** from a task row's action menu, an experiment's action menu, or a
 supported job's action menu under **Cluster > Resource Pool > Active Tasks**. Task entries open
@@ -94,7 +100,9 @@ begins when the task was submitted.
 It shows at most the most recent 7 days. The other presets count back from now, or from the end of
 an ended task. Running tasks refresh every 30 seconds while the page is visible.
 Drag across a chart to zoom the shared timeline. Empty periods remain gaps rather than zeros.
-If a refresh fails, retained charts are explicitly marked as the last successful response.
+If access is denied or the task is unavailable, the page clears the charts and stops refreshing.
+Select **Retry** to check again. A temporary refresh failure leaves the last successful charts
+visible with a warning.
 
 Trials and shells record the GPUs each container sees when it starts, in the order of ``nvidia-smi``
 inside the container. A GPU legend shows a GPU's position in that list (``GPU 0``, ``GPU 1``, ...)
@@ -114,10 +122,11 @@ REST API
 ========
 
 MCP servers and agents can query the same metrics after submitting a task. The endpoints use
-the existing Determined login token and task read permissions:
+the existing Determined login token:
 
 -  ``GET /api/v1/task-resources/capability`` reports whether the integration is enabled.
--  ``GET /api/v1/tasks/{task_id}/resources`` returns metrics for one task.
+-  ``GET /api/v1/tasks/{task_id}/resources`` returns metrics for one task under the
+   same permissions as the WebUI. Missing and unauthorized tasks both return HTTP 404.
 
 Set ``DET_MASTER`` to the master origin, ``DET_TOKEN`` to a login token, and ``TASK_ID`` to the
 submitted task's ID. Query the last hour with:

@@ -438,43 +438,25 @@ about every 30 seconds. Until its first query succeeds after a master start, onl
 GPU memory and power
 ====================
 
-``GetAgents`` with ``include_gpu_memory`` (``GET /api/v1/agents?includeGpuMemory=true``) adds each
-GPU's latest memory readings from the cluster's DCGM-Exporter to ``gpu_topology.gpus[].memory``:
-``total``, ``used``, ``free`` and ``reserved``, each with ``bytes`` and ``sampled_at``, the
-timestamp of the sample in Prometheus. DCGM-Exporter sets no timestamps of its own, so it is the
-time Prometheus scraped the exporter, not when DCGM read the GPU. The response's
-``gpu_memory_queried_at`` is when the master read the memory, or the time of the request when there
-are no GPUs to query; a master without this feature ignores the parameter and leaves it out. The
-readings are observations only: whether a GPU can take a task still depends on its slot.
+For users who can view agent details, ``GetAgents`` reports the same GPU specifications for
+administrators and other users. Pass either or both flags to ``GET /api/v1/agents``:
 
-The master evaluates one query at a single time, a range query whose start equals its end, for all
-GPUs at once:
+-  ``includeGpuMemory=true`` (``include_gpu_memory``) adds ``gpu_topology.gpus[].memory.total``
+   with ``bytes`` from ``DCGM_FI_DEV_FB_TOTAL``.
+-  ``includeGpuPower=true`` (``include_gpu_power``) adds ``gpu_topology.gpus[].power.limit``
+   with the configured limit (``DCGM_FI_DEV_POWER_MGMT_LIMIT``) and ``power.max_limit`` with the
+   maximum supported limit (``DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS``), both in ``watts``.
+   The maximum is null if the exporter or GPU does not report it.
 
-.. code::
+Both flags use one Prometheus query. Each reading includes ``sampled_at``, the Prometheus scrape
+time for DCGM-Exporter. Samples can be as old as the Prometheus lookback period (5 minutes by
+default). The response's ``gpu_memory_queried_at`` and ``gpu_power_queried_at`` record when the
+master requested each group, or the request time when there were no GPUs. Enable the gauges in
+the exporter and supply the ``det_cluster`` and ``gpu_uuid`` labels as for :ref:`XIDs <agent-gpu-xids>`.
 
-   label_replace(DCGM_FI_DEV_FB_USED{job="dcgm", det_cluster="<det_cluster>", gpu_uuid!=""},
-     "det_gpu_reading", "memory_used", "", "")
-   or label_replace(timestamp(DCGM_FI_DEV_FB_USED{...}), "det_gpu_reading", "memory_used_at", "", "")
-   or ...
+For measured GPU usage, see :ref:`task-resources`. Slot availability determines scheduling.
 
-with the same two terms for ``DCGM_FI_DEV_FB_TOTAL``, ``DCGM_FI_DEV_FB_FREE`` and
-``DCGM_FI_DEV_FB_RESERVED``. The exporter's counters file must enable the four gauges, which DCGM
-reports in MiB, and Prometheus must give them the ``det_cluster`` and ``gpu_uuid`` labels as for
-:ref:`XIDs <agent-gpu-xids>`. Prometheus returns the latest sample within its lookback period, 5
-minutes by default, so ``sampled_at`` can be up to that old. A reading without a sample is null, and
-a GPU without any has a ``memory`` with all readings null.
-
-``include_gpu_power`` (``includeGpuPower=true``) adds ``gpu_topology.gpus[].power`` the same way,
-with ``gpu_power_queried_at``: ``draw`` (``DCGM_FI_DEV_POWER_USAGE``), ``limit``, the configured
-power limit (``DCGM_FI_DEV_POWER_MGMT_LIMIT``), ``default_limit``, the device's default power limit
-(``DCGM_FI_DEV_POWER_MGMT_LIMIT_DEF``), and ``enforced_limit``, the limit in effect after every
-constraint (``DCGM_FI_DEV_ENFORCED_POWER_LIMIT``), each with ``watts`` and ``sampled_at``. The
-default limit is the nearest reading to a GPU's TDP, but it need not equal a vendor's rated TDP; the
-configured and enforced limits can differ from it and from each other. With both flags, the master
-sends one query with the terms of both. Power readings may have a fraction of a watt and must be
-from 0 to 10,000 W.
-
-Missing samples read null, as above. A failed read fails the whole request, with no cached data and
+Missing readings are null. A failed read fails the whole request, with no cached data and
 no readings from part of the query: the request fails when the master has no Prometheus for task
 resources (``FAILED_PRECONDITION``), the query fails or times out after 5 seconds (``UNAVAILABLE``),
 a requested group (memory or power) has no samples on any GPU (``UNAVAILABLE``), or the result is

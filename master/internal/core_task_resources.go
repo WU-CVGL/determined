@@ -24,6 +24,7 @@ import (
 	detcontext "github.com/determined-ai/determined/master/internal/context"
 	"github.com/determined-ai/determined/master/internal/db"
 	expauth "github.com/determined-ai/determined/master/internal/experiment"
+	"github.com/determined-ai/determined/master/internal/jobprivacy"
 	"github.com/determined-ai/determined/master/pkg/model"
 )
 
@@ -136,7 +137,14 @@ func (m *Master) taskResourceDependencies() taskResourceDependencies {
 				ctx, model.TaskID(taskID), user,
 				expauth.AuthZProvider.Get().CanGetExperimentArtifacts,
 			)
-			return err
+			if err != nil {
+				return err
+			}
+			viewer, err := jobprivacy.NewViewer(ctx, user)
+			if err != nil || viewer.Admin {
+				return err
+			}
+			return jobprivacy.RequireTaskOwner(ctx, viewer.ID, model.TaskID(taskID))
 		},
 		allocationBelongs: func(ctx context.Context, taskID, allocationID string) (bool, error) {
 			return db.Bun().NewSelect().Table("allocations").

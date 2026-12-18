@@ -1,7 +1,8 @@
+import { DateString } from 'ioTypes';
 import { poolAccessErrorMessage } from 'utils/resourcePoolAccess';
 import { generateDetApi } from 'utils/service';
 
-import { Taskv1State, V1LaunchWarning } from './api-ts-sdk';
+import { Taskv1State, V1GpuInfo, V1LaunchWarning } from './api-ts-sdk';
 import * as utils from './apiConfig';
 
 const PRIVATE_KEY = '-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END';
@@ -111,6 +112,33 @@ describe('requests to the master', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     return { headers: (init.headers ?? {}) as Record<string, string>, init, url };
   };
+
+  it('preserves null GPU specifications returned by the gateway', async () => {
+    const gpus: Pick<V1GpuInfo, 'memory' | 'power'>[] = [
+      { memory: null, power: null },
+      { memory: { total: null }, power: { limit: null, maxLimit: null } },
+      {
+        power: {
+          limit: { sampledAt: '2026-01-01T00:00:00Z' as DateString, watts: 350 },
+          maxLimit: null,
+        },
+      },
+    ];
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ agents: [{ gpuTopology: { gpus } }] })),
+    );
+    const agents = await utils.detApi.Cluster.getAgents(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      true,
+    );
+    expect(agents.agents?.[0].gpuTopology?.gpus).toEqual(gpus);
+  });
 
   it('requests agents with their slots and without GPU memory or power', async () => {
     const params = async (request: Parameters<typeof utils.getAgents.request>[0]) => {

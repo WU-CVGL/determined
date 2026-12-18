@@ -81,6 +81,7 @@ class Parameter:
     where: typing_extensions.Literal["query", "body", "path", "definitions", "formData"]
     serialized_name: typing.Optional[str] = None
     title: typing.Optional[str] = None
+    nullable: bool = False
 
     def __post_init__(self):
         # validations
@@ -274,6 +275,7 @@ def classify_definition(enums: dict, name: str, schema: dict):
                 where="definitions",
                 serialized_name=None,
                 title=v.get("title") or v.get("description"),
+                nullable=v.get("x-nullable", False),
             )
             for k, v in schema.get("properties", {}).items()
         }

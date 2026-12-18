@@ -166,40 +166,29 @@ message GpuInfo {
   // The critical XIDs that the cluster's DCGM-Exporter reported for the GPU in
   // the last 24 hours, by code.
   repeated GpuXid recent_xids = 12;
-  // The GPU's memory as Prometheus last scraped it from the cluster's
-  // DCGM-Exporter. Only
-  // GetAgents with include_gpu_memory sets it.
+  // Total GPU memory. Only GetAgents with include_gpu_memory sets it.
   GpuMemory memory = 13;
-  // The GPU's power draw and limits as Prometheus last scraped them from the
-  // cluster's DCGM-Exporter. Only GetAgents with include_gpu_power sets it.
+  // GPU power limits. Only GetAgents with include_gpu_power sets it.
   GpuPower power = 14;
 }
 
-// GpuMemory holds a GPU's latest memory readings. A reading without a sample
-// is null.
+// GpuMemory reports capacity. Use GetTaskResources for usage.
 message GpuMemory {
+  reserved 2, 3, 4;
+  reserved "used", "free", "reserved";
   // The memory the device reports in total (DCGM_FI_DEV_FB_TOTAL).
   GpuMemoryReading total = 1;
-  // The memory in use (DCGM_FI_DEV_FB_USED).
-  GpuMemoryReading used = 2;
-  // The memory free (DCGM_FI_DEV_FB_FREE).
-  GpuMemoryReading free = 3;
-  // The memory the device reserves (DCGM_FI_DEV_FB_RESERVED).
-  GpuMemoryReading reserved = 4;
 }
 
-// GpuPower holds a GPU's latest power readings. A reading without a sample is
-// null.
+// GpuPower reports the configured and maximum supported power limits.
 message GpuPower {
-  // The power draw (DCGM_FI_DEV_POWER_USAGE).
-  GpuPowerReading draw = 1;
+  reserved 1, 3, 4;
+  reserved "draw", "default_limit", "enforced_limit";
   // The configured power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT).
   GpuPowerReading limit = 2;
-  // The default power limit (DCGM_FI_DEV_POWER_MGMT_LIMIT_DEF).
-  GpuPowerReading default_limit = 3;
-  // The enforced power limit, after every constraint
-  // (DCGM_FI_DEV_ENFORCED_POWER_LIMIT).
-  GpuPowerReading enforced_limit = 4;
+  // The maximum supported limit (DCGM_FI_DEV_BOARD_POWER_LIMIT_MAX_WATTS).
+  // Null in JSON when the device or exporter does not report it.
+  GpuPowerReading max_limit = 5;
 }
 
 // GpuPowerReading is one power sample of a GPU.
