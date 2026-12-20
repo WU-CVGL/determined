@@ -38,7 +38,7 @@ const FIELDS = {
 
 type Choices = Record<JobContentKind, Choice>;
 
-/** The job's choices: an audience that is not set is a job from before job privacy, public. */
+/** Unset audiences display as Everyone. The master checks effective access separately. */
 const choicesOf = ({ sharing }: JobSharingSettings): Choices => {
   const choice = (kind: JobContentKind): Choice =>
     audienceAllUsers(sharing[FIELDS[kind]]) === false ? OWNER_ONLY : EVERYONE;
@@ -129,7 +129,6 @@ const JobSharingModalComponent: React.FC<Props> = ({ jobId, onClose, onSaved }: 
             <div className={css.row} data-testid={`job-sharing-${FIELDS[kind]}`} key={kind}>
               <span>{ROW_LABELS[kind]}</span>
               <Select
-                disabled={kind !== V1JobContentKind.TITLE && titleOwnerOnly}
                 searchable={false}
                 value={choices[kind]}
                 width={140}
@@ -143,6 +142,12 @@ const JobSharingModalComponent: React.FC<Props> = ({ jobId, onClose, onSaved }: 
               </Select>
             </div>
           ))}
+          {titleOwnerOnly && (
+            <Alert
+              message="While Title is Owner only, Logs, Config and Resources stay private even if you select Everyone."
+              type="info"
+            />
+          )}
           {saveError && <Alert message={saveError} type="error" />}
         </div>
       ) : (

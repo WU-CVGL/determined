@@ -444,10 +444,20 @@ func TestTaskResourcesIndependentSharing(t *testing.T) {
 	require.NoError(t, err)
 	_, err = api.GetTaskResources(otherCtx, req)
 	require.Equal(t, codes.NotFound, status.Code(err))
+	// Restricting Resources while Title is private must survive sharing Title again.
+	updated, err := api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
+		JobId: string(exp.JobID), Resources: &jobv1.JobAudience{AllUsers: false},
+	})
+	require.NoError(t, err)
+	require.False(t, updated.Sharing.Title.AllUsers)
+	require.False(t, updated.Sharing.Resources.AllUsers)
 	_, err = api.PatchJobSharing(ownerCtx, &apiv1.PatchJobSharingRequest{
 		JobId: string(exp.JobID), Title: &jobv1.JobAudience{AllUsers: true},
 	})
 	require.NoError(t, err)
+	_, err = api.GetTaskResources(otherCtx, req)
+	require.Equal(t, codes.NotFound, status.Code(err))
+	set(false, true)
 	require.NoError(t, deps.authorize(ctx, other, id))
 	privacy, err := api.PatchMyJobPrivacy(ownerCtx, &apiv1.PatchMyJobPrivacyRequest{
 		ShareResources: ptrs.Ptr(false), NewJobResources: &jobv1.JobAudience{},

@@ -220,6 +220,10 @@ charts is set in three places:
 -  The **Job Privacy** tab of Admin Settings, for administrators: which of them may be shared, and
    the default for new jobs.
 
+You can edit **Logs**, **Config** and **Resources** while **Title** is **Owner only**.
+Only the owner and administrators can see them until you share the title. Changing
+the title's audience preserves your other choices.
+
 A job whose title is not shared with you shows its type and ID, such as ``Experiment 12``. To learn
 more, visit :doc:`/maintenance/job-privacy`.
 
