@@ -109,7 +109,12 @@ describe('JobSharingModal', () => {
 
   it('disables Everyone for a kind the policy forbids', async () => {
     vi.mocked(getJobSharing).mockResolvedValue(
-      settings({}, [allowAll[0], { ...allowAll[1], sharingAllowed: false }, allowAll[2]]),
+      settings(
+        { title: { allUsers: false } },
+        allowAll.map((rule) =>
+          rule.kind === V1JobContentKind.LOGS ? { ...rule, sharingAllowed: false } : rule,
+        ),
+      ),
     );
     await setup();
     await user.click(picker('logs'));
@@ -117,16 +122,49 @@ describe('JobSharingModal', () => {
     expect(await openOption('Owner only')).not.toHaveClass('ant-select-item-option-disabled');
   });
 
-  it('disables Logs and Config while Title is Owner only', async () => {
-    vi.mocked(getJobSharing).mockResolvedValue(settings({ title: { allUsers: true } }));
+  it('saves only Resources when the title is already private', async () => {
+    vi.mocked(getJobSharing).mockResolvedValue(settings({ title: { allUsers: false } }));
     await setup();
-    expect(picker('logs')).toBeEnabled();
+    expect(shown('title')).toBe('Owner only');
+    expect(shown('resources')).toBe('Everyone');
+    expect(picker('resources')).toBeEnabled();
+    await choose('resources', 'Owner only');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(patchJobSharing).toHaveBeenCalledWith({
+        jobId: 'job-1',
+        resources: { allUsers: false },
+      }),
+    );
+  });
+
+  it('preserves edits to the other audiences when toggling Title', async () => {
+    vi.mocked(getJobSharing).mockResolvedValue(
+      settings({ logs: { allUsers: false }, resources: { allUsers: true } }),
+    );
+    await setup();
     await choose('title', 'Owner only');
-    expect(picker('logs')).toBeDisabled();
-    expect(picker('config')).toBeDisabled();
-    expect(picker('resources')).toBeDisabled();
-    // Their choices are kept.
+    expect(screen.getByText(/While Title is Owner only/)).toBeInTheDocument();
+    expect(picker('logs')).toBeEnabled();
+    expect(picker('config')).toBeEnabled();
+    expect(picker('resources')).toBeEnabled();
+    await choose('logs', 'Everyone');
+    await choose('config', 'Owner only');
+    await choose('resources', 'Owner only');
+    await choose('title', 'Everyone');
+    expect(screen.queryByText(/While Title is Owner only/)).toBeNull();
     expect(shown('logs')).toBe('Everyone');
+    expect(shown('config')).toBe('Owner only');
+    expect(shown('resources')).toBe('Owner only');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(patchJobSharing).toHaveBeenCalledWith({
+        config: { allUsers: false },
+        jobId: 'job-1',
+        logs: { allUsers: true },
+        resources: { allUsers: false },
+      }),
+    );
   });
 
   it('changes Resources independently of Logs', async () => {
